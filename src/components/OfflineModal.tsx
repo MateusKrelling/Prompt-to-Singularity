@@ -41,11 +41,6 @@ export const OfflineModal: React.FC<OfflineModalProps> = ({ report, onClose }) =
               </span>
             </div>
           </div>
-          {report.subUpgrades > 0 && (
-            <div className="stat-pill warn">
-              Sua IA Arquiteta treinou sub-modelos automaticamente (+{report.subUpgrades} evoluções).
-            </div>
-          )}
           <button className="btn btn-primary" onClick={onClose}>
             Retomar Operações
           </button>

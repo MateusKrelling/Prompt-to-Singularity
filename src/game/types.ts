@@ -7,58 +7,92 @@ export type AITypeId =
   | 'guardian'
   | 'architect';
 
-export type AITraitId =
-  | 'economica'
-  | 'superaquecida'
-  | 'criativa'
-  | 'instavel'
-  | 'otimizada'
-  | 'resiliente';
+export type LocationId = 'quarto' | 'escritorio' | 'startup' | 'mega';
+
+export type FeatureId =
+  | 'research'
+  | 'events'
+  | 'overclock'
+  | 'energy'
+  | 'neural'
+  | 'singularity';
 
 export type HardwareCategory = 'compute' | 'cooling' | 'energy';
 
-export interface AITraitDef {
-  id: AITraitId;
+export interface LocationDef {
+  id: LocationId;
+  name: string;
+  subtitle: string;
+  moneyCost: number;
+  dataCost: number;
+  hardwareCap: number; // max compute hardware units
+  baseCooling: number;
+  moneyMult: number;
+  features: FeatureId[];
+  unlockText: string[];
+  scene: string; // asset id
+  coreSpot: { x: number; y: number }; // % on scene
+}
+
+export interface SkillEffect {
+  output?: number; // multiplier on this AI output
+  heat?: number; // multiplier on this AI heat
+  compute?: number; // multiplier on this AI compute use
+  align?: number; // additive drift/s
+  global?: number; // additive global multiplier
+  click?: number; // multiplier on manual prompts
+  dataGlobal?: number; // additive data multiplier
+  hype?: number; // additive hype strength
+  computeGlobal?: number; // multiplier on every AI compute use
+  hallChance?: number; // multiplier on hallucination chance
+  autoReboot?: boolean;
+  autoPrompt?: number; // prompts/s
+  minAlign?: number;
+  traderSafe?: boolean;
+  autoLevel?: number; // multiplier on architect auto-level speed
+  coreBonus?: number; // multiplier on quantum cores
+}
+
+export interface SkillNodeDef {
+  id: string;
   name: string;
   description: string;
-  tone: 'positive' | 'mixed' | 'risk';
-  outputMult: number;
-  heatMult: number;
-  computeMult: number;
-  alignmentMod: number; // additive per second
-  hallucinationResist?: boolean;
-  hypeBonus?: number;
+  tier: 1 | 2 | 3 | 4;
+  requires: string[];
+  effect: SkillEffect;
+  x: number; // 0..100 tree layout
+  y: number;
 }
 
 export interface AITypeDef {
   id: AITypeId;
   name: string;
+  codename: string;
   role: string;
   description: string;
   accent: string;
-  baseDataCost: number;
-  baseMoneyCost: number;
-  baseComputeUse: number; // FLOPS
-  baseHeatGen: number; // heat units/s
-  baseAlignmentDrift: number; // per second (negative = destabilizes, positive = stabilizes)
-  baseMoneyRate: number; // $/s
-  baseDataRate: number; // TB/s
-  baseCoderBoost: number; // +fraction global production per level
+  location: LocationId;
+  unlockMoney: number;
+  unlockData: number;
+  baseComputeUse: number;
+  baseHeatGen: number;
+  baseAlignmentDrift: number;
+  baseMoneyRate: number;
+  baseDataRate: number;
+  baseCoderBoost: number;
   requiredResearch?: string;
-  namePrefixes: string[];
+  skills: SkillNodeDef[];
 }
 
-export interface AIInstance {
-  id: string;
+export interface AIState {
   typeId: AITypeId;
-  name: string;
+  unlocked: boolean;
   level: number;
-  traits: AITraitId[];
+  skills: string[];
   enabled: boolean;
   overclocked: boolean;
-  hallucinatingUntil: number; // timestamp ms
-  rebootingUntil: number; // timestamp ms
-  createdAt: number;
+  hallucinatingUntil: number;
+  rebootingUntil: number;
   totalGenerated: number;
 }
 
@@ -67,13 +101,14 @@ export interface HardwareDef {
   name: string;
   category: HardwareCategory;
   description: string;
+  location: LocationId;
   baseCost: number;
   costScale: number;
-  computeAdd: number; // FLOPS
-  coolingAdd: number; // heat dissipation/s
-  heatGenAdd: number; // passive heat/s
-  energyCostPerSec: number; // $/s upkeep
-  energyDiscount?: number; // fraction reduction to total energy upkeep
+  computeAdd: number;
+  coolingAdd: number;
+  heatGenAdd: number;
+  energyCostPerSec: number;
+  energyDiscount?: number;
   requiredResearch?: string;
 }
 
@@ -82,16 +117,12 @@ export interface ResearchDef {
   name: string;
   description: string;
   effectText: string;
+  location: LocationId;
   moneyCost: number;
   dataCost: number;
   requires?: string[];
   category: 'ai' | 'infra' | 'auto';
 }
-
-export type EventChoiceOutcome = {
-  log: string;
-  logType: LogEntry['type'];
-};
 
 export interface ActiveEvent {
   id: string;
@@ -100,13 +131,8 @@ export interface ActiveEvent {
   description: string;
   severity: 'warning' | 'danger' | 'opportunity';
   expiresAt: number;
-  targetAiId?: string;
-  choices: {
-    id: string;
-    label: string;
-    hint: string;
-    moneyCost?: number;
-  }[];
+  targetAi?: AITypeId;
+  choices: { id: string; label: string; hint: string; moneyCost?: number }[];
 }
 
 export interface LogEntry {
@@ -117,20 +143,13 @@ export interface LogEntry {
   type: 'info' | 'chat' | 'warn' | 'error' | 'success' | 'singularity';
 }
 
-export interface TelemetryPoint {
-  t: number;
-  moneyPerSec: number;
-  dataPerSec: number;
-  heat: number;
-}
-
 export interface NeuralNodeDef {
   id: string;
   name: string;
   description: string;
   effectSummary: string;
-  cost: number; // Quantum Cores
-  x: number; // coordinates in tree space
+  cost: number;
+  x: number;
   y: number;
   requires: string[];
   branch: 'core' | 'compute' | 'thermal' | 'alignment' | 'singularity';
@@ -140,7 +159,6 @@ export interface OfflineReport {
   elapsedSeconds: number;
   moneyEarned: number;
   dataEarned: number;
-  subUpgrades: number;
 }
 
 export interface GameState {
@@ -150,58 +168,69 @@ export interface GameState {
   runMoneyEarned: number;
   data: number;
   totalDataEarned: number;
-  heat: number; // 0..100
+  heat: number;
   throttled: boolean;
-  alignment: number; // 0..100
-  hypeMultiplier: number; // >= 1.0
-  hypeUntil: number; // timestamp ms
-  clockPenaltyUntil: number; // timestamp ms (from heat event)
+  alignment: number;
+  hypeMultiplier: number;
+  hypeUntil: number;
+  clockPenaltyUntil: number;
   manualClicks: number;
-
+  location: LocationId;
   hardware: Record<string, number>;
-  ais: AIInstance[];
+  ais: Record<AITypeId, AIState>;
   researched: string[];
+  autoPromptAcc: number;
+  playTime: number;
+  runTime: number;
 
-  // Prestige
   quantumCores: number;
   totalQuantumCoresEarned: number;
   singularities: number;
   neuralNodes: string[];
   overdriveMode: boolean;
 
-  // Runtime
   activeEvent: ActiveEvent | null;
   nextEventAt: number;
   nextLogAt: number;
   nextCreativePulseAt: number;
-  nextArchitectPulseAt: number;
+  architectAcc: number;
   logs: LogEntry[];
-  telemetry: TelemetryPoint[];
   lastTickAt: number;
   lastSavedAt: number;
-  eraIndex: number;
+}
+
+export interface PerAIMetrics {
+  money: number;
+  data: number;
+  compute: number;
+  heat: number;
+  active: boolean;
 }
 
 export interface DerivedMetrics {
   totalCompute: number;
   usedCompute: number;
-  computeEfficiency: number; // 0..1
+  computeEfficiency: number;
+  computeUnits: number;
+  computeCap: number;
   heatGeneration: number;
   coolingCapacity: number;
   netHeatPerSec: number;
-  heatEfficiency: number; // 0..1
+  heatEfficiency: number;
   energyUpkeepPerSec: number;
   grossMoneyPerSec: number;
   netMoneyPerSec: number;
   dataPerSec: number;
   alignmentDriftPerSec: number;
-  coderMultiplier: number;
   globalMultiplier: number;
   hypeActive: boolean;
   canPrestige: boolean;
   pendingQuantumCores: number;
-  singularityProgress: number; // 0..1
-  eraName: string;
-  activeAiCount: number;
+  singularityProgress: number;
+  promptGain: number;
+  dataClickGain: number;
+  autoPromptPerSec: number;
+  perAI: Record<AITypeId, PerAIMetrics>;
   hallucinatingCount: number;
+  minAlign: number;
 }

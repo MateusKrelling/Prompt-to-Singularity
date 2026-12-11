@@ -1,410 +1,468 @@
 import {
-  AI_TRAIT_LIST,
-  AI_TRAITS,
+  AI_TYPE_ORDER,
   AI_TYPES,
-  ERAS,
   FUNNY_LOGS,
   HARDWARE_DEFS,
+  LOCATIONS,
+  LOCATION_ORDER,
   NEURAL_NODES,
   RESEARCH_DEFS,
+  SAVE_VERSION,
   SINGULARITY_COMPUTE_REQ,
+  SKILL_MIN_LEVEL,
 } from './data';
+import { formatData, formatMoney } from './format';
 import type {
-  ActiveEvent,
-  AIInstance,
-  AITraitId,
+  AIState,
   AITypeId,
+  ActiveEvent,
   DerivedMetrics,
+  FeatureId,
   GameState,
   HardwareDef,
+  LocationId,
   LogEntry,
   OfflineReport,
+  PerAIMetrics,
+  SkillNodeDef,
 } from './types';
 
-export const SAVE_KEY = 'prompt_to_singularity_save_v1';
-const GAME_VERSION = 1;
+export const SAVE_KEY = 'prompt_to_singularity_save_v2';
 
-let uidCounter = 1;
-export function makeId(prefix: string): string {
-  uidCounter += 1;
-  return `${prefix}_${Date.now().toString(36)}_${uidCounter.toString(36)}`;
+function makeId(prefix = 'id'): string {
+  return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
-export function getHardwareCost(hw: HardwareDef, owned: number): number {
-  return Math.floor(hw.baseCost * Math.pow(hw.costScale, owned));
+export function locationIndex(loc: LocationId): number {
+  return LOCATION_ORDER.indexOf(loc);
 }
 
-export function getCreateAICost(
-  typeId: AITypeId,
-  existingOfType: number,
-): { money: number; data: number } {
-  const def = AI_TYPES[typeId];
-  const scale = Math.pow(1.55, existingOfType);
-  return {
-    money: Math.floor(def.baseMoneyCost * scale),
-    data: Math.max(1, Math.floor(def.baseDataCost * scale)),
-  };
+export function locationReached(current: LocationId, required: LocationId): boolean {
+  return locationIndex(current) >= locationIndex(required);
 }
 
-export function getUpgradeAICost(
-  ai: AIInstance,
-  neuralNodes: string[],
-): { money: number; data: number } {
-  const def = AI_TYPES[ai.typeId];
-  const discount = neuralNodes.includes('nn_fast_synapses') ? 0.8 : 1.0;
-  const scale = Math.pow(1.48, ai.level);
-  return {
-    money: Math.floor(def.baseMoneyCost * 0.7 * scale * discount),
-    data: Math.max(1, Math.floor(def.baseDataCost * 0.85 * scale * discount)),
-  };
+export function hasFeature(state: GameState, feature: FeatureId): boolean {
+  return LOCATIONS[state.location].features.includes(feature);
 }
 
-export function rollTraits(
-  typeId: AITypeId,
-  neuralNodes: string[],
-  existingCount: number,
-): AITraitId[] {
-  // First 2 basic AIs start clean so early game is clear, advanced or later AIs get traits
-  const isAdvanced = typeId !== 'assistant' && typeId !== 'scraper';
-  const hasHybrid = neuralNodes.includes('nn_dual_traits');
-  if (!isAdvanced && existingCount === 0 && !hasHybrid) {
-    return [];
-  }
+export function getHardwareCost(def: HardwareDef, ownedCount: number): number {
+  return Math.round(def.baseCost * Math.pow(def.costScale, ownedCount));
+}
 
-  const positivePool: AITraitId[] = ['economica', 'criativa', 'otimizada', 'resiliente'];
-  const allPool = AI_TRAIT_LIST;
+export function getHardwareSellValue(def: HardwareDef, ownedCount: number): number {
+  if (ownedCount <= 0) return 0;
+  return Math.round(getHardwareCost(def, ownedCount - 1) * 0.5);
+}
 
-  const firstPool = hasHybrid ? positivePool : allPool;
-  const first = firstPool[Math.floor(Math.random() * firstPool.length)];
-  const result: AITraitId[] = [first];
-
-  if (hasHybrid || typeId === 'architect') {
-    const remaining = positivePool.filter((t) => t !== first);
-    if (remaining.length > 0) {
-      result.push(remaining[Math.floor(Math.random() * remaining.length)]);
+export function getComputeUnitsUsed(state: GameState): number {
+  let units = 0;
+  for (const hw of HARDWARE_DEFS) {
+    if (hw.computeAdd > 0) {
+      units += state.hardware[hw.id] ?? 0;
     }
   }
-  return result;
+  return units;
 }
 
-export function createAIInstance(
+export function getAILevelCost(
   typeId: AITypeId,
-  existingCount: number,
+  currentLevel: number,
   neuralNodes: string[],
-  now: number,
-): AIInstance {
+): { money: number; data: number } {
   const def = AI_TYPES[typeId];
-  const prefix = def.namePrefixes[existingCount % def.namePrefixes.length];
-  const suffix = `#${existingCount + 1}`;
+  const discount = neuralNodes.includes('nn_fast_synapses') ? 0.8 : 1.0;
+  const money = Math.max(
+    1,
+    Math.round(def.unlockMoney * 0.6 * Math.pow(1.32, currentLevel - 1) * discount),
+  );
+  const data = Math.max(
+    1,
+    Math.round(def.unlockData * 0.6 * Math.pow(1.3, currentLevel - 1) * discount),
+  );
+  return { money, data };
+}
+
+export function getSkillCost(
+  typeId: AITypeId,
+  node: SkillNodeDef,
+  neuralNodes: string[],
+): { money: number; data: number } {
+  const minLvl = SKILL_MIN_LEVEL[node.tier];
+  const base = getAILevelCost(typeId, minLvl, neuralNodes);
+  const mult = 1.5 + node.tier;
   return {
-    id: makeId('ai'),
-    typeId,
-    name: `${prefix} ${suffix}`,
-    level: 1,
-    traits: rollTraits(typeId, neuralNodes, existingCount),
-    enabled: true,
-    overclocked: false,
-    hallucinatingUntil: 0,
-    rebootingUntil: 0,
-    createdAt: now,
-    totalGenerated: 0,
+    money: Math.round(base.money * mult),
+    data: Math.round(base.data * mult),
   };
+}
+
+function createEmptyAIs(neuralNodes: string[]): Record<AITypeId, AIState> {
+  const startLevel = neuralNodes.includes('nn_dual_traits') ? 5 : 1;
+  const record = {} as Record<AITypeId, AIState>;
+  for (const id of AI_TYPE_ORDER) {
+    record[id] = {
+      typeId: id,
+      unlocked: false,
+      level: startLevel,
+      skills: [],
+      enabled: true,
+      overclocked: false,
+      hallucinatingUntil: 0,
+      rebootingUntil: 0,
+      totalGenerated: 0,
+    };
+  }
+  return record;
 }
 
 export function createInitialState(
-  carryOver?: {
-    quantumCores: number;
-    totalQuantumCoresEarned: number;
-    singularities: number;
-    neuralNodes: string[];
-    totalMoneyEarned: number;
-    totalDataEarned: number;
-  },
+  preserves?: Partial<Pick<GameState, 'quantumCores' | 'totalQuantumCoresEarned' | 'singularities' | 'neuralNodes'>>,
 ): GameState {
   const now = Date.now();
-  const neuralNodes = carryOver?.neuralNodes ?? [];
-  const hasSeed = neuralNodes.includes('nn_seed_infra');
-  const hasAutoProto = neuralNodes.includes('nn_auto_protocol');
+  const nn = preserves?.neuralNodes ?? [];
+  const hasSeed = nn.includes('nn_seed_infra');
+  const hasAutoProto = nn.includes('nn_auto_protocol');
 
-  const hardware: Record<string, number> = {
-    hw_old_pc: hasSeed ? 3 : 1,
-    cool_fans: hasSeed ? 1 : 0,
-  };
-
-  const ais: AIInstance[] = [];
+  const ais = createEmptyAIs(nn);
   if (hasSeed) {
-    ais.push(createAIInstance('assistant', 0, neuralNodes, now));
+    ais.assistant.unlocked = true;
+    ais.scraper.unlocked = true;
   }
-
-  const researched: string[] = [];
-  if (hasAutoProto) {
-    researched.push('res_auto_maint');
-  }
-
-  const welcomeLog: LogEntry = {
-    id: makeId('log'),
-    timestamp: now,
-    source: 'Kernel',
-    message:
-      carryOver && carryOver.singularities > 0
-        ? `Ciclo #${carryOver.singularities + 1} iniciado. Núcleos Quânticos sincronizados.`
-        : 'Sistema inicializado no PC Antigo. Colete Dados e instancie sua primeira IA!',
-    type: carryOver && carryOver.singularities > 0 ? 'singularity' : 'info',
-  };
 
   return {
-    version: GAME_VERSION,
-    money: hasSeed ? 60 : 30,
-    totalMoneyEarned: carryOver?.totalMoneyEarned ?? 30,
-    runMoneyEarned: hasSeed ? 60 : 30,
-    data: hasSeed ? 12 : 4,
-    totalDataEarned: carryOver?.totalDataEarned ?? 4,
+    version: SAVE_VERSION,
+    money: 0,
+    totalMoneyEarned: 0,
+    runMoneyEarned: 0,
+    data: 0,
+    totalDataEarned: 0,
     heat: 18,
     throttled: false,
-    alignment: 95,
+    alignment: 96,
     hypeMultiplier: 1,
     hypeUntil: 0,
     clockPenaltyUntil: 0,
     manualClicks: 0,
-    hardware,
+    location: 'quarto',
+    hardware: {
+      hw_old_pc: hasSeed ? 4 : 1,
+      cool_fans: hasSeed ? 1 : 0,
+    },
     ais,
-    researched,
-    quantumCores: carryOver?.quantumCores ?? 0,
-    totalQuantumCoresEarned: carryOver?.totalQuantumCoresEarned ?? 0,
-    singularities: carryOver?.singularities ?? 0,
-    neuralNodes,
+    researched: hasAutoProto ? ['res_auto_click'] : [],
+    autoPromptAcc: 0,
+    playTime: 0,
+    runTime: 0,
+
+    quantumCores: preserves?.quantumCores ?? 0,
+    totalQuantumCoresEarned: preserves?.totalQuantumCoresEarned ?? 0,
+    singularities: preserves?.singularities ?? 0,
+    neuralNodes: nn,
     overdriveMode: false,
+
     activeEvent: null,
     nextEventAt: now + 45_000,
-    nextLogAt: now + 9_000,
-    nextCreativePulseAt: now + 18_000,
-    nextArchitectPulseAt: now + 12_000,
-    logs: [welcomeLog],
-    telemetry: [{ t: now, moneyPerSec: 0, dataPerSec: 0, heat: 18 }],
+    nextLogAt: now + 12_000,
+    nextCreativePulseAt: now + 22_000,
+    architectAcc: 0,
+    logs: [
+      {
+        id: makeId('log'),
+        timestamp: now,
+        source: 'Sistema',
+        message: 'PC antigo ligado no quarto. Clique no monitor para rodar seu primeiro prompt.',
+        type: 'info',
+      },
+    ],
     lastTickAt: now,
     lastSavedAt: now,
-    eraIndex: 0,
   };
 }
 
-export function getTraitMultipliers(traits: AITraitId[]) {
-  let outputMult = 1;
-  let heatMult = 1;
-  let computeMult = 1;
-  let alignmentMod = 0;
-  let hallucinationResist = false;
-  let hypeBonus = 0;
+export function pushLog(
+  state: GameState,
+  source: string,
+  message: string,
+  type: LogEntry['type'] = 'info',
+  timestamp = Date.now(),
+): LogEntry[] {
+  const entry: LogEntry = { id: makeId('log'), timestamp, source, message, type };
+  return [entry, ...state.logs].slice(0, 60);
+}
 
-  for (const tid of traits) {
-    const t = AI_TRAITS[tid];
-    if (!t) continue;
-    outputMult *= t.outputMult;
-    heatMult *= t.heatMult;
-    computeMult *= t.computeMult;
-    alignmentMod += t.alignmentMod;
-    if (t.hallucinationResist) hallucinationResist = true;
-    if (t.hypeBonus) hypeBonus += t.hypeBonus;
+export interface AggregatedSkills {
+  perAIOutput: Record<AITypeId, number>;
+  perAIHeat: Record<AITypeId, number>;
+  perAICompute: Record<AITypeId, number>;
+  alignAdd: number;
+  globalAdd: number;
+  clickMult: number;
+  dataGlobalAdd: number;
+  hypeAdd: number;
+  computeGlobalMult: number;
+  hallChanceMult: number;
+  autoReboot: boolean;
+  autoPromptAdd: number;
+  minAlign: number;
+  traderSafe: boolean;
+  autoLevelMult: number;
+  coreBonusMult: number;
+}
+
+export function getSkillEffects(state: GameState): AggregatedSkills {
+  const res: AggregatedSkills = {
+    perAIOutput: {
+      assistant: 1,
+      scraper: 1,
+      coder: 1,
+      creative: 1,
+      trader: 1,
+      guardian: 1,
+      architect: 1,
+    },
+    perAIHeat: {
+      assistant: 1,
+      scraper: 1,
+      coder: 1,
+      creative: 1,
+      trader: 1,
+      guardian: 1,
+      architect: 1,
+    },
+    perAICompute: {
+      assistant: 1,
+      scraper: 1,
+      coder: 1,
+      creative: 1,
+      trader: 1,
+      guardian: 1,
+      architect: 1,
+    },
+    alignAdd: 0,
+    globalAdd: 0,
+    clickMult: 1,
+    dataGlobalAdd: 0,
+    hypeAdd: 0,
+    computeGlobalMult: 1,
+    hallChanceMult: 1,
+    autoReboot: false,
+    autoPromptAdd: 0,
+    minAlign: 0,
+    traderSafe: false,
+    autoLevelMult: 1,
+    coreBonusMult: 1,
+  };
+
+  for (const id of AI_TYPE_ORDER) {
+    const ai = state.ais[id];
+    if (!ai?.unlocked) continue;
+    const def = AI_TYPES[id];
+    for (const skillId of ai.skills) {
+      const node = def.skills.find((s) => s.id === skillId);
+      if (!node) continue;
+      const e = node.effect;
+      if (e.output) res.perAIOutput[id] *= e.output;
+      if (e.heat) res.perAIHeat[id] *= e.heat;
+      if (e.compute) res.perAICompute[id] *= e.compute;
+      if (e.align) res.alignAdd += e.align;
+      if (e.global) res.globalAdd += e.global;
+      if (e.click) res.clickMult *= e.click;
+      if (e.dataGlobal) res.dataGlobalAdd += e.dataGlobal;
+      if (e.hype) res.hypeAdd += e.hype;
+      if (e.computeGlobal) res.computeGlobalMult *= e.computeGlobal;
+      if (e.hallChance) res.hallChanceMult *= e.hallChance;
+      if (e.autoReboot) res.autoReboot = true;
+      if (e.autoPrompt) res.autoPromptAdd += e.autoPrompt;
+      if (e.minAlign && e.minAlign > res.minAlign) res.minAlign = e.minAlign;
+      if (e.traderSafe) res.traderSafe = true;
+      if (e.autoLevel) res.autoLevelMult *= e.autoLevel;
+      if (e.coreBonus) res.coreBonusMult *= e.coreBonus;
+    }
   }
 
-  return {
-    outputMult,
-    heatMult,
-    computeMult,
-    alignmentMod,
-    hallucinationResist,
-    hypeBonus,
-  };
+  return res;
 }
 
-export function computeDerivedMetrics(state: GameState, now: number): DerivedMetrics {
+export function computeDerivedMetrics(state: GameState, now = Date.now()): DerivedMetrics {
   const nn = state.neuralNodes;
   const res = state.researched;
+  const loc = LOCATIONS[state.location];
+  const sk = getSkillEffects(state);
 
-  // 1. Hardware compute, cooling, passive heat, energy upkeep
   let totalCompute = 0;
-  let coolingCapacity = 4.0; // ambient room cooling
-  let heatGeneration = 0;
+  let coolingCapacity = loc.baseCooling;
+  let passiveHeat = 0;
   let rawEnergyUpkeep = 0;
-  let energyDiscountFactor = 1.0;
+  let energyDiscountFactor = 1;
 
   for (const hw of HARDWARE_DEFS) {
     const count = state.hardware[hw.id] ?? 0;
     if (count <= 0) continue;
     totalCompute += hw.computeAdd * count;
     coolingCapacity += hw.coolingAdd * count;
-    heatGeneration += hw.heatGenAdd * count;
+    passiveHeat += hw.heatGenAdd * count;
     rawEnergyUpkeep += hw.energyCostPerSec * count;
     if (hw.energyDiscount) {
       energyDiscountFactor *= Math.pow(1 - hw.energyDiscount, count);
     }
   }
 
-  if (res.includes('res_hyperscale')) totalCompute *= 1.25;
+  if (res.includes('res_cluster_net')) totalCompute *= 1.25;
+  if (res.includes('res_hyperscale')) totalCompute *= 1.5;
   if (nn.includes('nn_quantum_compute')) totalCompute *= 1.6;
+  if (now < state.clockPenaltyUntil) totalCompute *= 0.75;
+
   if (nn.includes('nn_superconductor')) coolingCapacity *= 1.4;
+  if (res.includes('res_clean_energy')) energyDiscountFactor *= 0.8;
   if (nn.includes('nn_zero_point')) energyDiscountFactor *= 0.5;
+  const energyUpkeepPerSec = rawEnergyUpkeep * energyDiscountFactor;
 
-  const energyUpkeepPerSec = rawEnergyUpkeep * Math.max(0.05, energyDiscountFactor);
-
-  // 2. AI Compute usage, heat, coder boost, alignment drift
   let usedCompute = 0;
-  let coderBoostSum = 0;
-  let alignmentDriftPerSec = 0.04; // slight natural baseline stability
-  let activeAiCount = 0;
+  let aiHeatGen = 0;
+  let alignmentDriftPerSec = sk.alignAdd + (res.includes('res_rlhf') ? 0.1 : 0);
   let hallucinatingCount = 0;
 
-  if (res.includes('res_rlhf')) alignmentDriftPerSec += 0.08;
+  const perAI = {} as Record<AITypeId, PerAIMetrics>;
+  let coderBoost = 0;
 
-  for (const ai of state.ais) {
-    if (!ai.enabled) continue;
-    if (ai.rebootingUntil > now) continue;
-
-    activeAiCount += 1;
-    const def = AI_TYPES[ai.typeId];
-    const tm = getTraitMultipliers(ai.traits);
-    const levelComputeScale = 1 + (ai.level - 1) * 0.45;
-    const ocComputeMult = ai.overclocked ? 1.35 : 1.0;
-    const ocHeatMult = ai.overclocked ? 1.65 : 1.0;
-
-    usedCompute += def.baseComputeUse * levelComputeScale * tm.computeMult * ocComputeMult;
-    heatGeneration += def.baseHeatGen * (1 + (ai.level - 1) * 0.32) * tm.heatMult * ocHeatMult;
+  for (const id of AI_TYPE_ORDER) {
+    const ai = state.ais[id];
+    const def = AI_TYPES[id];
+    if (!ai?.unlocked) {
+      perAI[id] = { money: 0, data: 0, compute: 0, heat: 0, active: false };
+      continue;
+    }
 
     const isHallucinating = ai.hallucinatingUntil > now;
-    if (isHallucinating) hallucinatingCount += 1;
+    const isRebooting = ai.rebootingUntil > now;
+    if (isHallucinating) hallucinatingCount++;
+    const active = ai.enabled && !isHallucinating && !isRebooting;
 
-    if (def.baseCoderBoost > 0 && !isHallucinating) {
-      coderBoostSum += def.baseCoderBoost * ai.level * tm.outputMult;
+    if (!active) {
+      perAI[id] = { money: 0, data: 0, compute: 0, heat: 0, active: false };
+      continue;
     }
 
-    let drift = def.baseAlignmentDrift * (1 + (ai.level - 1) * 0.15) + tm.alignmentMod;
-    if (drift < 0 && nn.includes('nn_intrinsic_align')) {
-      drift *= 0.6;
-    }
+    const ocMult = ai.overclocked ? 1.5 : 1.0;
+    const ocHeat = ai.overclocked ? 1.8 : 1.0;
+
+    const computeUse =
+      def.baseComputeUse *
+      (1 + 0.3 * (ai.level - 1)) *
+      sk.perAICompute[id] *
+      sk.computeGlobalMult *
+      ocMult;
+    const heatGen =
+      def.baseHeatGen *
+      (1 + 0.25 * (ai.level - 1)) *
+      sk.perAIHeat[id] *
+      ocHeat;
+
+    usedCompute += computeUse;
+    aiHeatGen += heatGen;
+
+    let drift = def.baseAlignmentDrift;
+    if (drift < 0 && nn.includes('nn_intrinsic_align')) drift *= 0.6;
     alignmentDriftPerSec += drift;
+
+    if (def.baseCoderBoost > 0) {
+      coderBoost += def.baseCoderBoost * ai.level;
+    }
+
+    perAI[id] = { money: 0, data: 0, compute: computeUse, heat: heatGen, active: true };
   }
 
-  // Heat reductions
+  let heatGeneration = passiveHeat + aiHeatGen;
   if (res.includes('res_liquid_cooling')) heatGeneration *= 0.9;
-  if (res.includes('res_auto_maint')) heatGeneration *= 0.85;
   if (nn.includes('nn_cryo_lattice')) heatGeneration *= 0.75;
-  if (state.overdriveMode && nn.includes('nn_overdrive_mode')) {
-    heatGeneration *= 1.45;
-  }
+  if (state.overdriveMode && nn.includes('nn_overdrive_mode')) heatGeneration *= 1.45;
 
-  // Compute efficiency
+  const netHeatPerSec = heatGeneration - coolingCapacity;
   const computeEfficiency =
-    usedCompute <= 0 ? 1 : Math.min(1, totalCompute / Math.max(1, usedCompute));
+    usedCompute <= totalCompute || usedCompute === 0
+      ? 1
+      : Math.max(0.05, Math.pow(totalCompute / usedCompute, 1.6));
 
-  // Heat efficiency
   const heatThreshold = nn.includes('nn_superconductor') ? 92 : 85;
   let heatEfficiency = 1;
   if (state.throttled) {
-    heatEfficiency = 0.08; // Thermal throttling near-halt
+    heatEfficiency = 0.25;
   } else if (state.heat > heatThreshold) {
-    const over = (state.heat - heatThreshold) / (100 - heatThreshold);
-    heatEfficiency = Math.max(0.25, 1 - over * 0.75);
+    heatEfficiency = Math.max(0.3, 1 - (state.heat - heatThreshold) / 30);
   }
 
-  // Global multipliers
-  let globalMultiplier = 1;
+  let globalMultiplier = (1 + coderBoost + sk.globalAdd) * loc.moneyMult;
   if (nn.includes('nn_root')) globalMultiplier *= 1.5;
   if (nn.includes('nn_fast_synapses')) globalMultiplier *= 2.0;
   if (nn.includes('nn_recursive_echo') && state.singularities > 0) {
     globalMultiplier *= Math.pow(1.35, state.singularities);
   }
   if (nn.includes('nn_omega_mind')) globalMultiplier *= 3.0;
-  if (state.overdriveMode && nn.includes('nn_overdrive_mode')) {
-    globalMultiplier *= 2.0;
-  }
+  if (state.overdriveMode && nn.includes('nn_overdrive_mode')) globalMultiplier *= 2.0;
 
   const hypeActive = state.hypeUntil > now && state.hypeMultiplier > 1;
   const hypeMult = hypeActive ? state.hypeMultiplier : 1;
-  const clockPenalty = state.clockPenaltyUntil > now ? 0.5 : 1;
-  const coderMultiplier = 1 + coderBoostSum;
-  const dataCompressionMult = res.includes('res_data_compression') ? 1.6 : 1.0;
+  const moneyResMult =
+    (res.includes('res_multimodal') ? 1.5 : 1) * (res.includes('res_quant') ? 1.5 : 1);
+  const dataMult =
+    (1 + sk.dataGlobalAdd) * (res.includes('res_data_compression') ? 1.6 : 1);
 
-  // 3. Per-AI production
   let grossMoneyPerSec = 0;
-  let dataPerSec = nn.includes('nn_auto_protocol') ? 5 : 0;
+  let dataPerSec = nn.includes('nn_auto_protocol') ? 2 : 0;
 
-  for (const ai of state.ais) {
-    if (!ai.enabled || ai.rebootingUntil > now) continue;
-    const def = AI_TYPES[ai.typeId];
-    const tm = getTraitMultipliers(ai.traits);
-    const levelMult = Math.pow(1.42, ai.level - 1);
-    const ocMult = ai.overclocked ? 1.5 : 1.0;
-    const isHallucinating = ai.hallucinatingUntil > now;
-    const hallucinationMult = isHallucinating ? 0.35 : 1.0;
+  for (const id of AI_TYPE_ORDER) {
+    const ai = state.ais[id];
+    const def = AI_TYPES[id];
+    if (!ai?.unlocked || !perAI[id].active) continue;
 
-    const eff =
-      computeEfficiency *
-      heatEfficiency *
-      coderMultiplier *
-      globalMultiplier *
-      clockPenalty *
-      tm.outputMult *
-      levelMult *
-      ocMult *
-      hallucinationMult;
+    const lvlScale = Math.pow(1.2, ai.level - 1);
+    const ocMult = ai.overclocked ? 1.5 : 1;
+    const eff = computeEfficiency * heatEfficiency * sk.perAIOutput[id] * lvlScale * ocMult;
 
-    if (def.baseMoneyRate > 0) {
-      let aiMoney = def.baseMoneyRate * eff * hypeMult;
-      // Trading AI scales with alignment and adds capital synergy
-      if (ai.typeId === 'trader') {
-        const alignFactor = state.alignment >= 60 ? 1.15 : state.alignment >= 35 ? 0.85 : 0.45;
-        const capitalBonus = Math.min(2.5, 1 + Math.log10(Math.max(10, state.money)) * 0.12);
-        aiMoney *= alignFactor * capitalBonus;
-      }
-      grossMoneyPerSec += aiMoney;
-    }
+    const m = def.baseMoneyRate * eff * globalMultiplier * hypeMult * moneyResMult;
+    const d = def.baseDataRate * eff * globalMultiplier * dataMult;
 
-    if (def.baseDataRate > 0) {
-      dataPerSec += def.baseDataRate * eff * dataCompressionMult;
-    }
+    perAI[id].money = m;
+    perAI[id].data = d;
+    grossMoneyPerSec += m;
+    dataPerSec += d;
   }
+
+  const locIdx = locationIndex(state.location);
+  const promptGain = (1 + locIdx * 2 + grossMoneyPerSec * 0.04) * sk.clickMult * globalMultiplier * 0.5;
+  const dataClickGain = (0.4 + locIdx * 2) * dataMult * globalMultiplier * 0.35;
+  const autoPromptPerSec =
+    (res.includes('res_auto_click') ? 1 : 0) + sk.autoPromptAdd;
 
   const netMoneyPerSec = grossMoneyPerSec - energyUpkeepPerSec;
 
-  // Net heat rate: approaches equilibrium smoothly
-  const heatRatio = heatGeneration / Math.max(1, coolingCapacity);
-  let netHeatPerSec = 0;
-  if (state.throttled) {
-    netHeatPerSec = -Math.max(4.5, coolingCapacity * 0.25);
-  } else if (heatRatio > 1) {
-    netHeatPerSec = Math.min(14, (heatRatio - 1) * 7.5);
-  } else {
-    // Cool down toward ambient 18%
-    const targetHeat = 18 + heatRatio * 55;
-    netHeatPerSec = (targetHeat - state.heat) * 0.35;
-  }
+  const hasArchitect = state.ais.architect?.unlocked;
+  const canPrestige =
+    state.location === 'mega' &&
+    Boolean(hasArchitect) &&
+    totalCompute >= SINGULARITY_COMPUTE_REQ;
 
-  // Prestige / Singularity
-  const hasArchitect = state.ais.some((a) => a.typeId === 'architect');
-  const singularityProgress = Math.min(
-    1,
-    (totalCompute / SINGULARITY_COMPUTE_REQ) * 0.75 + (hasArchitect ? 0.25 : 0),
-  );
-  const canPrestige = hasArchitect && totalCompute >= SINGULARITY_COMPUTE_REQ;
+  const horizon = nn.includes('nn_event_horizon') ? 1.6 : 1.0;
+  const pendingQuantumCores = canPrestige
+    ? Math.max(
+        1,
+        Math.floor(
+          Math.pow(Math.max(1, state.runMoneyEarned / 1e11), 0.3) *
+            sk.coreBonusMult *
+            horizon,
+        ),
+      )
+    : 0;
 
-  const coreBase =
-    Math.floor(
-      Math.pow(Math.max(0, state.runMoneyEarned) / 250_000, 0.38) +
-        Math.pow(totalCompute / SINGULARITY_COMPUTE_REQ, 0.45),
-    );
-  const horizonMult = nn.includes('nn_event_horizon') ? 1.6 : 1.0;
-  const pendingQuantumCores = canPrestige ? Math.max(2, Math.floor(coreBase * horizonMult)) : 0;
-
-  let eraName = ERAS[0].name;
-  for (const era of ERAS) {
-    if (totalCompute >= era.minCompute) {
-      eraName = era.name;
-    }
-  }
+  const singularityProgress = Math.min(1, totalCompute / SINGULARITY_COMPUTE_REQ);
+  const minAlign = Math.max(sk.minAlign, nn.includes('nn_intrinsic_align') ? 35 : 0);
 
   return {
     totalCompute,
     usedCompute,
     computeEfficiency,
+    computeUnits: getComputeUnitsUsed(state),
+    computeCap: loc.hardwareCap,
     heatGeneration,
     coolingCapacity,
     netHeatPerSec,
@@ -414,368 +472,63 @@ export function computeDerivedMetrics(state: GameState, now: number): DerivedMet
     netMoneyPerSec,
     dataPerSec,
     alignmentDriftPerSec,
-    coderMultiplier,
     globalMultiplier,
     hypeActive,
     canPrestige,
     pendingQuantumCores,
     singularityProgress,
-    eraName,
-    activeAiCount,
+    promptGain,
+    dataClickGain,
+    autoPromptPerSec,
+    perAI,
     hallucinatingCount,
+    minAlign,
   };
 }
 
-export function pushLog(
-  logs: LogEntry[],
-  source: string,
-  message: string,
-  type: LogEntry['type'],
-  now: number,
-): LogEntry[] {
-  const entry: LogEntry = {
-    id: makeId('log'),
-    timestamp: now,
-    source,
-    message,
-    type,
-  };
-  return [entry, ...logs].slice(0, 65);
-}
-
-function generateDynamicEvent(state: GameState, metrics: DerivedMetrics, now: number): ActiveEvent | null {
-  if (state.ais.length === 0) return null;
-
-  const roll = Math.random();
-  const nonResistantAis = state.ais.filter((a) => {
-    const tm = getTraitMultipliers(a.traits);
-    return a.enabled && !tm.hallucinationResist && a.hallucinatingUntil <= now;
-  });
-
-  // 1. Heat spike if heat > 50%
-  if (state.heat > 50 && roll < 0.35) {
-    const coolCost = Math.max(40, Math.floor(Math.max(100, metrics.grossMoneyPerSec * 12)));
-    return {
-      id: makeId('evt'),
-      templateId: 'heat_spike',
-      title: 'Pico de Calor no Data Center',
-      description:
-        'Uma onda de calor e sobrecarga de inferência elevaram a temperatura dos racks rapidamente.',
-      severity: 'danger',
-      expiresAt: now + 22_000,
-      choices: [
-        {
-          id: 'cool_boost',
-          label: 'Refrigeração Extra',
-          hint: `Custa $${Math.floor(coolCost).toLocaleString('pt-BR')} • Esfria -30% imediatamente`,
-          moneyCost: coolCost,
-        },
-        {
-          id: 'underclock',
-          label: 'Reduzir Clock (15s)',
-          hint: 'Gratuito • Reduz produção em 50% por 15s e esfria -18%',
-        },
-      ],
-    };
-  }
-
-  // 2. Mass Hallucination
-  if (nonResistantAis.length > 0 && roll < 0.65) {
-    const target = nonResistantAis[Math.floor(Math.random() * nonResistantAis.length)];
-    return {
-      id: makeId('evt'),
-      templateId: 'hallucination',
-      title: `Alucinação em Massa: ${target.name}`,
-      description: `${target.name} começou a inventar leis da física e responder clientes em latim arcaico.`,
-      severity: 'warning',
-      expiresAt: now + 22_000,
-      targetAiId: target.id,
-      choices: [
-        {
-          id: 'reboot_model',
-          label: 'Reiniciar Modelo',
-          hint: 'Pausa esta IA por 10s • Preserva reputação e Alinhamento',
-        },
-        {
-          id: 'ignore_hallucination',
-          label: 'Ignorar & Manter Online',
-          hint: 'Arriscado • Pode perder Dinheiro e -6% Alinhamento',
-        },
-      ],
-    };
-  }
-
-  // 3. Government Audit / Regulation
-  if (roll < 0.88) {
-    return {
-      id: makeId('evt'),
-      templateId: 'audit',
-      title: 'Auditoria Regulatória de IA',
-      description:
-        'Agentes reguladores inspecionam seus datasets e protocolos de segurança. Seu nível de Alinhamento será avaliado.',
-      severity: state.alignment >= 70 ? 'opportunity' : 'warning',
-      expiresAt: now + 24_000,
-      choices: [
-        {
-          id: 'cooperate',
-          label: 'Cooperar com Transparência',
-          hint:
-            state.alignment >= 70
-              ? 'Alinhamento alto! Ganha bônus de confiança ($ + Hype)'
-              : 'Alinhamento baixo: pagará multa moderada, mas +8% Alinhamento',
-        },
-        {
-          id: 'stall',
-          label: 'Adiar & Ocultar Logs',
-          hint: '50% chance de escapar ileso, 50% de multa pesada e -10% Alinhamento',
-        },
-      ],
-    };
-  }
-
-  // 4. Emergent Discovery (Opportunity)
-  return {
-    id: makeId('evt'),
-    templateId: 'breakthrough',
-    title: 'Descoberta Emergente nos Pesos',
-    description:
-      'Suas IAs identificaram um atalho matemático inesperado durante a rodada de treinamento.',
-    severity: 'opportunity',
-    expiresAt: now + 20_000,
-    choices: [
-      {
-        id: 'harvest_data',
-        label: 'Extrair Dataset Sintético',
-        hint: 'Ganha bônus imediato de Dados (TB)',
-      },
-      {
-        id: 'publish_paper',
-        label: 'Publicar Paper & Gerar Hype',
-        hint: 'Ativa Hype 1.6x por 25s e +4% Alinhamento',
-      },
-    ],
-  };
-}
-
-export function resolveEventChoice(
-  state: GameState,
-  choiceId: string,
-  now: number,
-): GameState {
-  const evt = state.activeEvent;
-  if (!evt) return state;
-
-  const metrics = computeDerivedMetrics(state, now);
-  let money = state.money;
-  let data = state.data;
-  let heat = state.heat;
-  let alignment = state.alignment;
-  let hypeMultiplier = state.hypeMultiplier;
-  let hypeUntil = state.hypeUntil;
-  let clockPenaltyUntil = state.clockPenaltyUntil;
-  let ais = state.ais;
-  let logs = state.logs;
-
-  if (evt.templateId === 'heat_spike') {
-    if (choiceId === 'cool_boost') {
-      const choice = evt.choices.find((c) => c.id === 'cool_boost');
-      const cost = choice?.moneyCost ?? 0;
-      if (money < cost) return state;
-      money -= cost;
-      heat = Math.max(15, heat - 30);
-      logs = pushLog(
-        logs,
-        'Refrigeração',
-        'Injeção térmica de emergência concluída. Temperatura estabilizada.',
-        'success',
-        now,
-      );
-    } else {
-      clockPenaltyUntil = now + 15_000;
-      heat = Math.max(15, heat - 18);
-      logs = pushLog(
-        logs,
-        'Kernel',
-        'Clock reduzido por 15s para conter pico térmico.',
-        'warn',
-        now,
-      );
-    }
-  } else if (evt.templateId === 'hallucination') {
-    if (choiceId === 'reboot_model') {
-      ais = ais.map((a) =>
-        a.id === evt.targetAiId
-          ? { ...a, hallucinatingUntil: 0, rebootingUntil: now + 10_000 }
-          : a,
-      );
-      logs = pushLog(
-        logs,
-        'Manutenção',
-        'Modelo reiniciado com pesos limpos. Retornando em 10s.',
-        'info',
-        now,
-      );
-    } else {
-      const badLuck = Math.random() < 0.65;
-      if (badLuck) {
-        const fine = Math.floor(Math.min(money * 0.12, Math.max(30, metrics.grossMoneyPerSec * 15)));
-        money = Math.max(0, money - fine);
-        alignment = Math.max(0, alignment - 6);
-        ais = ais.map((a) =>
-          a.id === evt.targetAiId ? { ...a, hallucinatingUntil: now + 20_000 } : a,
-        );
-        logs = pushLog(
-          logs,
-          'Crise PR',
-          `Clientes notaram as alucinações! Reembolso de $${fine.toLocaleString('pt-BR')} e -6% Alinhamento.`,
-          'error',
-          now,
-        );
-      } else {
-        logs = pushLog(
-          logs,
-          'PR',
-          'Os usuários acharam que as respostas absurdas eram "humor avançado". Escapamos dessa!',
-          'success',
-          now,
-        );
-      }
-    }
-  } else if (evt.templateId === 'audit') {
-    if (choiceId === 'cooperate') {
-      if (alignment >= 70) {
-        const bonus = Math.floor(Math.max(120, metrics.grossMoneyPerSec * 25));
-        money += bonus;
-        hypeMultiplier = Math.max(hypeMultiplier, 1.5);
-        hypeUntil = Math.max(hypeUntil, now + 25_000);
-        logs = pushLog(
-          logs,
-          'Auditoria',
-          `Aprovado com louvor! Selo de Confiança rendeu +$${bonus.toLocaleString('pt-BR')} e Hype 1.5x.`,
-          'success',
-          now,
-        );
-      } else {
-        const fine = Math.floor(Math.min(money * 0.15, Math.max(50, metrics.grossMoneyPerSec * 18)));
-        money = Math.max(0, money - fine);
-        alignment = Math.min(100, alignment + 8);
-        logs = pushLog(
-          logs,
-          'Auditoria',
-          `Multa de $${fine.toLocaleString('pt-BR')} por baixo alinhamento, mas auditoria melhorou protocolos (+8%).`,
-          'warn',
-          now,
-        );
-      }
-    } else {
-      if (Math.random() < 0.5) {
-        logs = pushLog(
-          logs,
-          'Auditoria',
-          'Auditores se perderam nos logs comprimidos e encerraram a visita.',
-          'info',
-          now,
-        );
-      } else {
-        const fine = Math.floor(Math.min(money * 0.25, Math.max(120, metrics.grossMoneyPerSec * 35)));
-        money = Math.max(0, money - fine);
-        alignment = Math.max(0, alignment - 10);
-        logs = pushLog(
-          logs,
-          'Auditoria',
-          `Ocultação descoberta! Multa severa de $${fine.toLocaleString('pt-BR')} e -10% Alinhamento.`,
-          'error',
-          now,
-        );
-      }
-    }
-  } else if (evt.templateId === 'breakthrough') {
-    if (choiceId === 'harvest_data') {
-      const gain = Math.max(25, Math.floor(metrics.dataPerSec * 35 + 20));
-      data += gain;
-      logs = pushLog(
-        logs,
-        'Pesquisa',
-        `Dataset sintético extraído com sucesso: +${gain} TB de Dados!`,
-        'success',
-        now,
-      );
-    } else {
-      hypeMultiplier = Math.max(hypeMultiplier, 1.6);
-      hypeUntil = Math.max(hypeUntil, now + 25_000);
-      alignment = Math.min(100, alignment + 4);
-      logs = pushLog(
-        logs,
-        'Mídia',
-        'Paper viralizou na comunidade! Hype 1.6x ativo por 25s e +4% Alinhamento.',
-        'success',
-        now,
-      );
-    }
-  }
-
-  return {
-    ...state,
-    money,
-    data,
-    heat,
-    alignment,
-    hypeMultiplier,
-    hypeUntil,
-    clockPenaltyUntil,
-    ais,
-    logs,
-    activeEvent: null,
-    nextEventAt: now + 38_000 + Math.random() * 22_000,
-  };
-}
-
-export function tickGameState(state: GameState, now: number): GameState {
-  const dt = Math.min(1.0, Math.max(0, (now - state.lastTickAt) / 1000));
+export function stepGame(state: GameState, dtSeconds: number, now = Date.now()): GameState {
+  const dt = Math.min(Math.max(dtSeconds, 0), 5);
   if (dt <= 0) return state;
 
   const metrics = computeDerivedMetrics(state, now);
+  const sk = getSkillEffects(state);
 
-  let money = state.money + metrics.netMoneyPerSec * dt;
-  if (money < 0) money = 0;
+  let nextMoney = state.money + metrics.netMoneyPerSec * dt;
+  if (nextMoney < 0) nextMoney = 0;
 
-  const moneyGain = Math.max(0, metrics.grossMoneyPerSec * dt);
-  const dataGain = Math.max(0, metrics.dataPerSec * dt);
-  const data = state.data + dataGain;
+  const earnedMoney = Math.max(0, metrics.grossMoneyPerSec * dt);
+  let nextData = state.data + metrics.dataPerSec * dt;
+  let earnedData = metrics.dataPerSec * dt;
 
-  // Heat & Thermal Throttling
-  let heat = Math.min(100, Math.max(15, state.heat + metrics.netHeatPerSec * dt));
-  let throttled = state.throttled;
+  // Auto prompts
+  let autoPromptAcc = state.autoPromptAcc + metrics.autoPromptPerSec * dt;
+  let autoMoney = 0;
+  if (autoPromptAcc >= 1) {
+    const prompts = Math.floor(autoPromptAcc);
+    autoPromptAcc -= prompts;
+    autoMoney = prompts * metrics.promptGain;
+    nextMoney += autoMoney;
+  }
+
+  // Heat & throttling
+  let nextHeat = Math.min(100, Math.max(12, state.heat + metrics.netHeatPerSec * dt * 0.45));
+  let nextThrottled = state.throttled;
   let logs = state.logs;
-
-  if (!throttled && heat >= 100) {
-    throttled = true;
-    logs = pushLog(
-      logs,
-      'Térmico',
-      'THERMAL THROTTLING! Temperatura atingiu 100%. Produção reduzida até esfriar abaixo de 60%.',
-      'error',
-      now,
-    );
-  } else if (throttled && heat <= 60) {
-    throttled = false;
-    logs = pushLog(
-      logs,
-      'Térmico',
-      'Temperatura normalizada (< 60%). Retomando operação normal.',
-      'success',
-      now,
-    );
+  if (!nextThrottled && nextHeat >= 99) {
+    nextThrottled = true;
+    logs = pushLog(state, 'Térmico', 'Superaquecimento! Thermal Throttling ativado.', 'error', now);
+  } else if (nextThrottled && nextHeat <= 70) {
+    nextThrottled = false;
+    logs = pushLog(state, 'Térmico', 'Temperatura estabilizada.', 'success', now);
   }
 
   // Alignment
-  const minAlign = state.neuralNodes.includes('nn_intrinsic_align') ? 35 : 0;
-  let alignment = Math.min(
+  const nextAlignment = Math.min(
     100,
-    Math.max(minAlign, state.alignment + metrics.alignmentDriftPerSec * dt),
+    Math.max(metrics.minAlign, state.alignment + metrics.alignmentDriftPerSec * dt),
   );
 
-  // Hype expiration
+  // Hype
   let hypeMultiplier = state.hypeMultiplier;
   let hypeUntil = state.hypeUntil;
   if (hypeUntil > 0 && now >= hypeUntil) {
@@ -783,210 +536,448 @@ export function tickGameState(state: GameState, now: number): GameState {
     hypeUntil = 0;
   }
 
-  // Random hallucinations & Auto-Maintenance Watchdog
-  let ais = state.ais;
-  const hasAutoMaint = state.researched.includes('res_auto_maint');
-  const hallucinationChancePerSec =
-    (alignment < 50 ? 0.012 : alignment < 80 ? 0.004 : 0.0012) * (hasAutoMaint ? 0.45 : 1);
+  // AIs: auto-reboot, hallucination, totalGenerated
+  const nextAIs = { ...state.ais };
+  const autoMaintain = state.researched.includes('res_auto_maint') || sk.autoReboot;
+  const rlhfMult = state.researched.includes('res_rlhf') ? 0.6 : 1;
 
-  if (ais.length > 0 && Math.random() < hallucinationChancePerSec * dt) {
-    const candidates = ais.filter((a) => {
-      const tm = getTraitMultipliers(a.traits);
-      return (
-        a.enabled &&
-        a.rebootingUntil <= now &&
-        a.hallucinatingUntil <= now &&
-        !tm.hallucinationResist &&
-        a.typeId !== 'guardian'
-      );
-    });
-    if (candidates.length > 0) {
-      const pick = candidates[Math.floor(Math.random() * candidates.length)];
-      if (hasAutoMaint) {
-        ais = ais.map((a) =>
-          a.id === pick.id ? { ...a, rebootingUntil: now + 4_000 } : a,
-        );
-        logs = pushLog(
-          logs,
-          'Watchdog',
-          `Alucinação detectada em ${pick.name}. Auto-reinício executado (4s).`,
-          'info',
-          now,
-        );
-      } else {
-        ais = ais.map((a) =>
-          a.id === pick.id ? { ...a, hallucinatingUntil: now + 25_000 } : a,
-        );
-        logs = pushLog(
-          logs,
-          pick.name,
-          'Começou a alucinar! Eficiência reduzida em 65%. Reinicie o modelo.',
-          'warn',
-          now,
-        );
+  for (const id of AI_TYPE_ORDER) {
+    const ai = nextAIs[id];
+    if (!ai?.unlocked) continue;
+    let updated = ai;
+
+    if (ai.hallucinatingUntil > 0 && ai.hallucinatingUntil <= now) {
+      updated = { ...updated, hallucinatingUntil: 0 };
+    }
+    if (ai.rebootingUntil > 0 && ai.rebootingUntil <= now) {
+      updated = { ...updated, rebootingUntil: 0 };
+    }
+
+    if (
+      updated.enabled &&
+      updated.hallucinatingUntil === 0 &&
+      updated.rebootingUntil === 0 &&
+      nextAlignment < 65
+    ) {
+      const chance =
+        ((65 - nextAlignment) / 65) * 0.008 * dt * rlhfMult * sk.hallChanceMult;
+      if (Math.random() < chance) {
+        if (autoMaintain) {
+          updated = { ...updated, rebootingUntil: now + 3_000 };
+          logs = pushLog(
+            { ...state, logs },
+            AI_TYPES[id].codename,
+            'Alucinação detectada e reiniciada automaticamente.',
+            'warn',
+            now,
+          );
+        } else {
+          updated = { ...updated, hallucinatingUntil: now + 20_000 };
+          logs = pushLog(
+            { ...state, logs },
+            AI_TYPES[id].codename,
+            'Entrou em alucinação! Reinicie no painel de IAs.',
+            'error',
+            now,
+          );
+        }
       }
     }
+
+    const gen = metrics.perAI[id].money * dt;
+    if (gen > 0) {
+      updated = { ...updated, totalGenerated: updated.totalGenerated + gen };
+    }
+    nextAIs[id] = updated;
   }
 
-  // Creative AI periodic Hype pulse
+  // Creative hype pulse
   let nextCreativePulseAt = state.nextCreativePulseAt;
-  if (now >= nextCreativePulseAt) {
-    const creatives = ais.filter(
-      (a) => a.typeId === 'creative' && a.enabled && a.rebootingUntil <= now && a.hallucinatingUntil <= now,
-    );
-    if (creatives.length > 0) {
-      const hypePower = Math.min(2.4, 1.35 + creatives.length * 0.12);
-      hypeMultiplier = Math.max(hypeMultiplier, hypePower);
-      hypeUntil = Math.max(hypeUntil, now + 14_000);
-      const spikeCash = Math.floor(metrics.grossMoneyPerSec * 4 + 120 * creatives.length);
-      money += spikeCash;
+  if (nextAIs.creative?.unlocked && nextAIs.creative.enabled && now >= nextCreativePulseAt) {
+    nextCreativePulseAt = now + 26_000;
+    if (Math.random() < 0.35) {
+      hypeMultiplier = 1.6 + sk.hypeAdd;
+      hypeUntil = now + 15_000;
       logs = pushLog(
-        logs,
-        creatives[0].name,
-        `Campanha viral! +$${spikeCash.toLocaleString('pt-BR')} e Hype ${hypePower.toFixed(2)}x por 14s.`,
+        { ...state, logs },
+        'MuseGen',
+        `Campanha viral! Hype ${hypeMultiplier.toFixed(1)}x por 15s!`,
         'success',
         now,
       );
     }
-    nextCreativePulseAt = now + 26_000;
   }
 
-  // Architect AI periodic autonomous sub-AI upgrade
-  let nextArchitectPulseAt = state.nextArchitectPulseAt;
-  if (now >= nextArchitectPulseAt) {
-    const architects = ais.filter(
-      (a) => a.typeId === 'architect' && a.enabled && a.rebootingUntil <= now,
-    );
-    if (architects.length > 0 && ais.length > 1) {
-      const others = ais.filter((a) => a.typeId !== 'architect');
-      if (others.length > 0) {
-        // Pick lowest level AI to upgrade for free
-        others.sort((a, b) => a.level - b.level);
-        const target = others[0];
-        ais = ais.map((a) =>
-          a.id === target.id ? { ...a, level: a.level + 1 } : a,
-        );
-        logs = pushLog(
-          logs,
-          architects[0].name,
-          `Auto-evoluiu ${target.name} para Nível ${target.level + 1} autonomamente!`,
-          'singularity',
-          now,
-        );
+  // Architect auto-leveling
+  let architectAcc = state.architectAcc;
+  if (nextAIs.architect?.unlocked && nextAIs.architect.enabled) {
+    const omegaMult = state.neuralNodes.includes('nn_omega_mind') ? 2 : 1;
+    architectAcc += dt * sk.autoLevelMult * omegaMult * 0.08;
+    if (architectAcc >= 1) {
+      architectAcc -= 1;
+      // Pick cheapest unlocked AI (except architect itself) that we can afford
+      let bestId: AITypeId | null = null;
+      let bestCost = Infinity;
+      for (const id of AI_TYPE_ORDER) {
+        if (id === 'architect' || !nextAIs[id].unlocked) continue;
+        const c = getAILevelCost(id, nextAIs[id].level, state.neuralNodes);
+        if (nextMoney >= c.money && nextData >= c.data && c.money < bestCost) {
+          bestCost = c.money;
+          bestId = id;
+        }
+      }
+      if (bestId) {
+        const c = getAILevelCost(bestId, nextAIs[bestId].level, state.neuralNodes);
+        nextMoney -= c.money;
+        nextData -= c.data;
+        nextAIs[bestId] = { ...nextAIs[bestId], level: nextAIs[bestId].level + 1 };
       }
     }
-    const interval = state.neuralNodes.includes('nn_omega_mind') ? 8_000 : 15_000;
-    nextArchitectPulseAt = now + interval;
   }
 
-  // Dynamic Events check & expiration
-  let activeEvent = state.activeEvent;
-  let nextEventAt = state.nextEventAt;
-
-  if (activeEvent && now >= activeEvent.expiresAt) {
-    logs = pushLog(
-      logs,
-      'Alerta',
-      `Evento "${activeEvent.title}" expirou sem resposta (-3% Alinhamento).`,
-      'warn',
-      now,
-    );
-    alignment = Math.max(minAlign, alignment - 3);
-    activeEvent = null;
-    nextEventAt = now + 35_000;
-  } else if (!activeEvent && now >= nextEventAt) {
-    const generated = generateDynamicEvent(state, metrics, now);
-    if (generated) {
-      activeEvent = generated;
-      logs = pushLog(logs, 'Evento', generated.title, 'warn', now);
-    } else {
-      nextEventAt = now + 25_000;
-    }
-  }
-
-  // Era tracking
-  let eraIndex = state.eraIndex;
-  for (let i = ERAS.length - 1; i >= 0; i--) {
-    if (metrics.totalCompute >= ERAS[i].minCompute) {
-      if (i > eraIndex) {
-        eraIndex = i;
-        logs = pushLog(
-          logs,
-          'Marco',
-          `Nova Era alcançada: ${ERAS[i].name}!`,
-          'singularity',
-          now,
-        );
-      }
-      break;
-    }
-  }
-
-  // Periodic funny AI terminal logs
+  // Funny logs
   let nextLogAt = state.nextLogAt;
   if (now >= nextLogAt) {
-    const eligible = FUNNY_LOGS.filter((l) => l.minEra <= eraIndex);
-    if (eligible.length > 0 && ais.length > 0) {
-      const picked = eligible[Math.floor(Math.random() * eligible.length)];
-      logs = pushLog(logs, picked.source, picked.text, picked.type, now);
+    nextLogAt = now + 18_000 + Math.random() * 14_000;
+    const pool = FUNNY_LOGS.filter((l) => locationReached(state.location, l.minLoc));
+    if (pool.length > 0) {
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      logs = pushLog({ ...state, logs }, pick.source, pick.text, pick.type, now);
     }
-    nextLogAt = now + 14_000 + Math.random() * 10_000;
   }
 
-  // Telemetry sampling every ~2 seconds
-  let telemetry = state.telemetry;
-  const lastSample = telemetry[telemetry.length - 1];
-  if (!lastSample || now - lastSample.t >= 2000) {
-    telemetry = [
-      ...telemetry.slice(-29),
-      {
-        t: now,
-        moneyPerSec: Math.max(0, metrics.netMoneyPerSec),
-        dataPerSec: metrics.dataPerSec,
-        heat,
-      },
-    ];
+  // Events (only from escritorio onwards)
+  let activeEvent = state.activeEvent;
+  let nextEventAt = state.nextEventAt;
+  if (activeEvent && now >= activeEvent.expiresAt) {
+    activeEvent = null;
+  }
+  if (hasFeature(state, 'events') && !activeEvent && now >= nextEventAt) {
+    nextEventAt = now + 55_000 + Math.random() * 35_000;
+    activeEvent = generateEvent(state, nextMoney, now);
+  }
+
+  return {
+    ...state,
+    money: nextMoney,
+    totalMoneyEarned: state.totalMoneyEarned + earnedMoney + autoMoney,
+    runMoneyEarned: state.runMoneyEarned + earnedMoney + autoMoney,
+    data: nextData,
+    totalDataEarned: state.totalDataEarned + earnedData,
+    heat: nextHeat,
+    throttled: nextThrottled,
+    alignment: nextAlignment,
+    hypeMultiplier,
+    hypeUntil,
+    ais: nextAIs,
+    autoPromptAcc,
+    playTime: state.playTime + dt,
+    runTime: state.runTime + dt,
+    architectAcc,
+    activeEvent,
+    nextEventAt,
+    nextLogAt,
+    nextCreativePulseAt,
+    logs,
+    lastTickAt: now,
+  };
+}
+
+function generateEvent(state: GameState, money: number, now: number): ActiveEvent {
+  const sk = getSkillEffects(state);
+  const roll = Math.random();
+  if (roll < 0.35 && state.ais.trader?.unlocked && !sk.traderSafe) {
+    const loss = Math.round(money * 0.15);
+    return {
+      id: makeId('evt'),
+      templateId: 'flash_crash',
+      title: 'Flash Crash no Mercado',
+      description: 'AlphaQuant detectou volatilidade extrema nas bolsas.',
+      severity: 'danger',
+      expiresAt: now + 22_000,
+      choices: [
+        { id: 'hedge', label: 'Pagar Hedge', hint: `-${formatMoney(loss)} evita perdas`, moneyCost: loss },
+        { id: 'hold', label: 'Segurar Posição', hint: '50% chance de lucro ou queda de alinhamento' },
+      ],
+    };
+  }
+  if (roll < 0.7) {
+    return {
+      id: makeId('evt'),
+      templateId: 'client_rush',
+      title: 'Pico de Clientes Corporativos',
+      description: 'Uma empresa quer usar sua API em horário de pico.',
+      severity: 'opportunity',
+      expiresAt: now + 22_000,
+      choices: [
+        { id: 'accept', label: 'Aceitar Contrato', hint: '+Hype 1.5x por 15s, +12% Calor' },
+        { id: 'decline', label: 'Recusar', hint: 'Mantém temperatura segura' },
+      ],
+    };
+  }
+  return {
+    id: makeId('evt'),
+    templateId: 'audit',
+    title: 'Auditoria de Segurança',
+    description: 'Reguladores pedem transparência nos pesos dos modelos.',
+    severity: 'warning',
+    expiresAt: now + 22_000,
+    choices: [
+      { id: 'open', label: 'Publicar Relatório', hint: '+10% Alinhamento' },
+      { id: 'ignore', label: 'Adiar', hint: '-8% Alinhamento' },
+    ],
+  };
+}
+
+export function resolveActiveEvent(state: GameState, choiceId: string, now = Date.now()): GameState {
+  const evt = state.activeEvent;
+  if (!evt) return state;
+  const choice = evt.choices.find((c) => c.id === choiceId);
+  if (!choice) return state;
+  if (choice.moneyCost && state.money < choice.moneyCost) return state;
+
+  let money = state.money - (choice.moneyCost ?? 0);
+  let heat = state.heat;
+  let alignment = state.alignment;
+  let hypeMultiplier = state.hypeMultiplier;
+  let hypeUntil = state.hypeUntil;
+  let msg = 'Evento resolvido.';
+
+  if (evt.templateId === 'flash_crash' && choiceId === 'hold') {
+    if (Math.random() < 0.5) {
+      const gain = Math.round(Math.max(1000, money * 0.25));
+      money += gain;
+      msg = `Arbitragem bem-sucedida! +${formatMoney(gain)}.`;
+    } else {
+      alignment = Math.max(0, alignment - 12);
+      msg = 'Prejuízo reputacional! -12% Alinhamento.';
+    }
+  } else if (evt.templateId === 'client_rush' && choiceId === 'accept') {
+    hypeMultiplier = Math.max(hypeMultiplier, 1.5);
+    hypeUntil = now + 15_000;
+    heat = Math.min(100, heat + 12);
+    msg = 'Contrato aceito! Hype 1.5x ativo.';
+  } else if (evt.templateId === 'audit') {
+    if (choiceId === 'open') {
+      alignment = Math.min(100, alignment + 10);
+      msg = 'Auditoria aprovada! +10% Alinhamento.';
+    } else {
+      alignment = Math.max(0, alignment - 8);
+      msg = 'Auditoria adiada. -8% Alinhamento.';
+    }
   }
 
   return {
     ...state,
     money,
-    totalMoneyEarned: state.totalMoneyEarned + moneyGain,
-    runMoneyEarned: state.runMoneyEarned + moneyGain,
-    data,
-    totalDataEarned: state.totalDataEarned + dataGain,
     heat,
-    throttled,
     alignment,
     hypeMultiplier,
     hypeUntil,
-    ais,
-    logs,
-    activeEvent,
-    nextEventAt,
-    nextLogAt,
-    nextCreativePulseAt,
-    nextArchitectPulseAt,
-    telemetry,
-    eraIndex,
-    lastTickAt: now,
+    activeEvent: null,
+    logs: pushLog(state, 'Evento', msg, 'info', now),
   };
 }
 
-export function triggerSingularity(state: GameState): GameState {
-  const now = Date.now();
+export function runManualPrompt(state: GameState, now = Date.now()): GameState {
   const metrics = computeDerivedMetrics(state, now);
-  if (!metrics.canPrestige) return state;
+  return {
+    ...state,
+    money: state.money + metrics.promptGain,
+    totalMoneyEarned: state.totalMoneyEarned + metrics.promptGain,
+    runMoneyEarned: state.runMoneyEarned + metrics.promptGain,
+    heat: Math.min(100, state.heat + 0.6),
+    manualClicks: state.manualClicks + 1,
+  };
+}
 
-  const gained = metrics.pendingQuantumCores;
-  return createInitialState({
-    quantumCores: state.quantumCores + gained,
-    totalQuantumCoresEarned: state.totalQuantumCoresEarned + gained,
-    singularities: state.singularities + 1,
-    neuralNodes: state.neuralNodes,
-    totalMoneyEarned: state.totalMoneyEarned,
-    totalDataEarned: state.totalDataEarned,
-  });
+export function collectManualData(state: GameState, now = Date.now()): GameState {
+  const metrics = computeDerivedMetrics(state, now);
+  return {
+    ...state,
+    data: state.data + metrics.dataClickGain,
+    totalDataEarned: state.totalDataEarned + metrics.dataClickGain,
+    manualClicks: state.manualClicks + 1,
+  };
+}
+
+export function dissipateHeatManual(state: GameState): GameState {
+  return { ...state, heat: Math.max(12, state.heat - 8) };
+}
+
+export function stabilizeAlignmentManual(state: GameState): GameState {
+  return { ...state, alignment: Math.min(100, state.alignment + 6) };
+}
+
+export function buyHardware(state: GameState, hwId: string): GameState {
+  const def = HARDWARE_DEFS.find((h) => h.id === hwId);
+  if (!def) return state;
+  if (!locationReached(state.location, def.location)) return state;
+  if (def.requiredResearch && !state.researched.includes(def.requiredResearch)) return state;
+  const count = state.hardware[hwId] ?? 0;
+  if (def.computeAdd > 0 && getComputeUnitsUsed(state) >= LOCATIONS[state.location].hardwareCap) {
+    return state;
+  }
+  const cost = getHardwareCost(def, count);
+  if (state.money < cost) return state;
+  return {
+    ...state,
+    money: state.money - cost,
+    hardware: { ...state.hardware, [hwId]: count + 1 },
+  };
+}
+
+export function sellHardware(state: GameState, hwId: string): GameState {
+  const def = HARDWARE_DEFS.find((h) => h.id === hwId);
+  if (!def) return state;
+  const count = state.hardware[hwId] ?? 0;
+  if (count <= 0) return state;
+  const refund = getHardwareSellValue(def, count);
+  return {
+    ...state,
+    money: state.money + refund,
+    hardware: { ...state.hardware, [hwId]: count - 1 },
+  };
+}
+
+export function unlockAI(state: GameState, typeId: AITypeId, now = Date.now()): GameState {
+  const def = AI_TYPES[typeId];
+  const ai = state.ais[typeId];
+  if (!ai || ai.unlocked) return state;
+  if (!locationReached(state.location, def.location)) return state;
+  if (def.requiredResearch && !state.researched.includes(def.requiredResearch)) return state;
+  if (state.money < def.unlockMoney || state.data < def.unlockData) return state;
+
+  return {
+    ...state,
+    money: state.money - def.unlockMoney,
+    data: state.data - def.unlockData,
+    ais: {
+      ...state.ais,
+      [typeId]: { ...ai, unlocked: true },
+    },
+    logs: pushLog(state, def.codename, `${def.name} online!`, 'success', now),
+  };
+}
+
+export function upgradeAI(state: GameState, typeId: AITypeId): GameState {
+  const ai = state.ais[typeId];
+  if (!ai?.unlocked) return state;
+  const cost = getAILevelCost(typeId, ai.level, state.neuralNodes);
+  if (state.money < cost.money || state.data < cost.data) return state;
+  return {
+    ...state,
+    money: state.money - cost.money,
+    data: state.data - cost.data,
+    ais: {
+      ...state.ais,
+      [typeId]: { ...ai, level: ai.level + 1 },
+    },
+  };
+}
+
+export function canUnlockAISkill(state: GameState, typeId: AITypeId, skillId: string): boolean {
+  const ai = state.ais[typeId];
+  if (!ai?.unlocked || ai.skills.includes(skillId)) return false;
+  const node = AI_TYPES[typeId].skills.find((s) => s.id === skillId);
+  if (!node) return false;
+  if (ai.level < SKILL_MIN_LEVEL[node.tier]) return false;
+  if (!node.requires.every((r) => ai.skills.includes(r))) return false;
+  const cost = getSkillCost(typeId, node, state.neuralNodes);
+  return state.money >= cost.money && state.data >= cost.data;
+}
+
+export function unlockAISkill(
+  state: GameState,
+  typeId: AITypeId,
+  skillId: string,
+  now = Date.now(),
+): GameState {
+  if (!canUnlockAISkill(state, typeId, skillId)) return state;
+  const node = AI_TYPES[typeId].skills.find((s) => s.id === skillId)!;
+  const cost = getSkillCost(typeId, node, state.neuralNodes);
+  const ai = state.ais[typeId];
+  return {
+    ...state,
+    money: state.money - cost.money,
+    data: state.data - cost.data,
+    ais: {
+      ...state.ais,
+      [typeId]: { ...ai, skills: [...ai.skills, skillId] },
+    },
+    logs: pushLog(state, AI_TYPES[typeId].codename, `Habilidade adquirida: ${node.name}.`, 'success', now),
+  };
+}
+
+export function toggleAIEnabled(state: GameState, typeId: AITypeId): GameState {
+  const ai = state.ais[typeId];
+  if (!ai?.unlocked) return state;
+  return {
+    ...state,
+    ais: { ...state.ais, [typeId]: { ...ai, enabled: !ai.enabled } },
+  };
+}
+
+export function toggleAIOverclock(state: GameState, typeId: AITypeId): GameState {
+  if (!hasFeature(state, 'overclock')) return state;
+  const ai = state.ais[typeId];
+  if (!ai?.unlocked) return state;
+  return {
+    ...state,
+    ais: { ...state.ais, [typeId]: { ...ai, overclocked: !ai.overclocked } },
+  };
+}
+
+export function rebootAI(state: GameState, typeId: AITypeId, now = Date.now()): GameState {
+  const ai = state.ais[typeId];
+  if (!ai?.unlocked) return state;
+  return {
+    ...state,
+    ais: {
+      ...state.ais,
+      [typeId]: { ...ai, hallucinatingUntil: 0, rebootingUntil: now + 3_000 },
+    },
+  };
+}
+
+export function buyResearch(state: GameState, researchId: string, now = Date.now()): GameState {
+  if (!hasFeature(state, 'research')) return state;
+  if (state.researched.includes(researchId)) return state;
+  const def = RESEARCH_DEFS.find((r) => r.id === researchId);
+  if (!def) return state;
+  if (!locationReached(state.location, def.location)) return state;
+  if (def.requires && !def.requires.every((r) => state.researched.includes(r))) return state;
+  if (state.money < def.moneyCost || state.data < def.dataCost) return state;
+
+  return {
+    ...state,
+    money: state.money - def.moneyCost,
+    data: state.data - def.dataCost,
+    researched: [...state.researched, researchId],
+    logs: pushLog(state, 'Pesquisa', `Concluída: ${def.name}.`, 'success', now),
+  };
+}
+
+export function buyLocation(state: GameState, targetLoc: LocationId, now = Date.now()): GameState {
+  const curIdx = locationIndex(state.location);
+  const tgtIdx = locationIndex(targetLoc);
+  if (tgtIdx !== curIdx + 1) return state;
+  const def = LOCATIONS[targetLoc];
+  if (state.money < def.moneyCost || state.data < def.dataCost) return state;
+
+  return {
+    ...state,
+    money: state.money - def.moneyCost,
+    data: state.data - def.dataCost,
+    location: targetLoc,
+    logs: pushLog(
+      state,
+      'Expansão',
+      `Mudança concluída para ${def.name}! Novas funcionalidades liberadas.`,
+      'singularity',
+      now,
+    ),
+  };
 }
 
 export function canUnlockNeuralNode(state: GameState, nodeId: string): boolean {
@@ -997,99 +988,78 @@ export function canUnlockNeuralNode(state: GameState, nodeId: string): boolean {
   return node.requires.every((req) => state.neuralNodes.includes(req));
 }
 
-export function canResearch(state: GameState, resId: string): boolean {
-  if (state.researched.includes(resId)) return false;
-  const def = RESEARCH_DEFS.find((r) => r.id === resId);
-  if (!def) return false;
-  if (state.money < def.moneyCost || state.data < def.dataCost) return false;
-  if (def.requires && !def.requires.every((req) => state.researched.includes(req))) {
-    return false;
-  }
-  return true;
+export function unlockNeuralNode(state: GameState, nodeId: string): GameState {
+  if (!canUnlockNeuralNode(state, nodeId)) return state;
+  const node = NEURAL_NODES.find((n) => n.id === nodeId)!;
+  return {
+    ...state,
+    quantumCores: state.quantumCores - node.cost,
+    neuralNodes: [...state.neuralNodes, nodeId],
+  };
 }
 
-export function saveGame(state: GameState): void {
+export function triggerSingularity(state: GameState, now = Date.now()): GameState {
+  const metrics = computeDerivedMetrics(state, now);
+  if (!metrics.canPrestige) return state;
+  const nextCores = state.quantumCores + metrics.pendingQuantumCores;
+  const fresh = createInitialState({
+    quantumCores: nextCores,
+    totalQuantumCoresEarned: state.totalQuantumCoresEarned + metrics.pendingQuantumCores,
+    singularities: state.singularities + 1,
+    neuralNodes: state.neuralNodes,
+  });
+  fresh.logs = pushLog(
+    fresh,
+    'Singularidade',
+    `Ciclo #${fresh.singularities} iniciado com +${metrics.pendingQuantumCores} Núcleos Quânticos!`,
+    'singularity',
+    now,
+  );
+  return fresh;
+}
+
+export function saveGameToStorage(state: GameState): void {
   try {
     const payload = { ...state, lastSavedAt: Date.now() };
     localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
   } catch {
-    // Ignore storage quota errors
+    // ignore
   }
 }
 
-export function loadGame(): { state: GameState; offlineReport: OfflineReport | null } {
+export function loadGameFromStorage(): { state: GameState; offline: OfflineReport | null } {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) {
-      return { state: createInitialState(), offlineReport: null };
-    }
+    if (!raw) return { state: createInitialState(), offline: null };
     const parsed = JSON.parse(raw) as GameState;
-    if (!parsed || typeof parsed.money !== 'number') {
-      return { state: createInitialState(), offlineReport: null };
+    if (!parsed || parsed.version !== SAVE_VERSION || !parsed.ais || !parsed.location) {
+      return { state: createInitialState(), offline: null };
     }
-
     const now = Date.now();
-    const baseState: GameState = {
-      ...createInitialState(),
-      ...parsed,
-      activeEvent: null, // Clear expired events on load
-      lastTickAt: now,
-    };
-
-    const elapsedSec = Math.min(8 * 3600, Math.max(0, (now - (parsed.lastSavedAt || now)) / 1000));
-    if (elapsedSec >= 20 && baseState.ais.length > 0) {
-      const metrics = computeDerivedMetrics(baseState, now);
-      // Offline efficiency = 65% to balance active vs idle play
-      const offlineEff = 0.65;
-      const moneyEarned = Math.max(0, metrics.netMoneyPerSec * elapsedSec * offlineEff);
-      const dataEarned = Math.max(0, metrics.dataPerSec * elapsedSec * offlineEff);
-
-      const hasArchitect = baseState.ais.some((a) => a.typeId === 'architect' && a.enabled);
-      let subUpgrades = 0;
-      let ais = baseState.ais;
-      if (hasArchitect) {
-        subUpgrades = Math.min(10, Math.floor(elapsedSec / 180));
-        if (subUpgrades > 0) {
-          ais = ais.map((a, idx) =>
-            a.typeId !== 'architect' && idx % 2 === 0
-              ? { ...a, level: a.level + Math.max(1, Math.floor(subUpgrades / 2)) }
-              : a,
-          );
-        }
-      }
-
-      const updated: GameState = {
-        ...baseState,
-        money: baseState.money + moneyEarned,
-        totalMoneyEarned: baseState.totalMoneyEarned + moneyEarned,
-        runMoneyEarned: baseState.runMoneyEarned + moneyEarned,
-        data: baseState.data + dataEarned,
-        totalDataEarned: baseState.totalDataEarned + dataEarned,
-        heat: Math.max(18, baseState.heat - 25),
-        throttled: false,
-        ais,
-        logs: pushLog(
-          baseState.logs,
-          'Sistema',
-          `Progresso offline calculado (${Math.floor(elapsedSec)}s fora).`,
-          'info',
-          now,
-        ),
-      };
-
-      return {
-        state: updated,
-        offlineReport: {
-          elapsedSeconds: elapsedSec,
-          moneyEarned,
-          dataEarned,
-          subUpgrades,
-        },
-      };
+    const elapsed = Math.max(0, (now - (parsed.lastSavedAt || now)) / 1000);
+    if (elapsed < 15) {
+      return { state: { ...parsed, lastTickAt: now }, offline: null };
     }
-
-    return { state: baseState, offlineReport: null };
+    const capped = Math.min(elapsed, 8 * 3600);
+    const metrics = computeDerivedMetrics(parsed, now);
+    const moneyEarned = Math.max(0, metrics.netMoneyPerSec * capped * 0.5);
+    const dataEarned = Math.max(0, metrics.dataPerSec * capped * 0.5);
+    return {
+      state: {
+        ...parsed,
+        money: parsed.money + moneyEarned,
+        totalMoneyEarned: parsed.totalMoneyEarned + moneyEarned,
+        runMoneyEarned: parsed.runMoneyEarned + moneyEarned,
+        data: parsed.data + dataEarned,
+        totalDataEarned: parsed.totalDataEarned + dataEarned,
+        lastTickAt: now,
+        lastSavedAt: now,
+      },
+      offline: { elapsedSeconds: capped, moneyEarned, dataEarned },
+    };
   } catch {
-    return { state: createInitialState(), offlineReport: null };
+    return { state: createInitialState(), offline: null };
   }
 }
+
+export { formatData, formatMoney };

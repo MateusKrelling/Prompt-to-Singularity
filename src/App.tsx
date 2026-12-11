@@ -1,412 +1,186 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Radio, Server } from 'lucide-react';
-import { AICenterPanel } from './components/AICenterPanel';
-import { HardwarePanel } from './components/HardwarePanel';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AIDrawer } from './components/AIDrawer';
+import { GameScene } from './components/GameScene';
+import { HardwareDrawer } from './components/HardwareDrawer';
+import { Hud, type DrawerTab } from './components/Hud';
+import { LocationsDrawer } from './components/LocationsDrawer';
+import { LogsDrawer } from './components/LogsDrawer';
 import { NeuralTreeModal } from './components/NeuralTreeModal';
 import { OfflineModal } from './components/OfflineModal';
-import { RightPanel } from './components/RightPanel';
+import { ResearchDrawer } from './components/ResearchDrawer';
 import { SettingsModal } from './components/SettingsModal';
-import { TopBar } from './components/TopBar';
-import { AI_TYPES, HARDWARE_DEFS, NEURAL_NODES, RESEARCH_DEFS } from './game/data';
 import {
-  canResearch,
-  canUnlockNeuralNode,
+  buyHardware,
+  buyLocation,
+  buyResearch,
+  collectManualData,
   computeDerivedMetrics,
-  createAIInstance,
   createInitialState,
-  getCreateAICost,
-  getHardwareCost,
-  getUpgradeAICost,
-  loadGame,
-  pushLog,
-  resolveEventChoice,
-  saveGame,
-  tickGameState,
+  dissipateHeatManual,
+  hasFeature,
+  loadGameFromStorage,
+  rebootAI,
+  resolveActiveEvent,
+  runManualPrompt,
+  SAVE_KEY,
+  saveGameToStorage,
+  sellHardware,
+  stabilizeAlignmentManual,
+  stepGame,
+  toggleAIEnabled,
+  toggleAIOverclock,
   triggerSingularity,
+  unlockAI,
+  unlockAISkill,
+  unlockNeuralNode,
+  upgradeAI,
 } from './game/engine';
 import type { AITypeId, GameState, OfflineReport } from './game/types';
 
 export function App() {
-  const initial = useMemo(() => loadGame(), []);
+  const [initial] = useState(() => loadGameFromStorage());
   const [state, setState] = useState<GameState>(initial.state);
-  const [offlineReport, setOfflineReport] = useState<OfflineReport | null>(
-    initial.offlineReport,
-  );
+  const [offlineReport, setOfflineReport] = useState<OfflineReport | null>(initial.offline);
+  const [drawer, setDrawer] = useState<DrawerTab>(null);
+  const [aiDrawerFocus, setAiDrawerFocus] = useState<AITypeId>('assistant');
   const [showNeural, setShowNeural] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [mobileTab, setMobileTab] = useState<'infra' | 'ais' | 'logs'>('ais');
 
   const stateRef = useRef(state);
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
 
-  // Main simulation loop (10Hz)
   useEffect(() => {
-    const interval = window.setInterval(() => {
-      setState((prev) => tickGameState(prev, Date.now()));
-    }, 100);
-    return () => window.clearInterval(interval);
+    const id = setInterval(() => {
+      setState((prev) => stepGame(prev, 0.25, Date.now()));
+    }, 250);
+    return () => clearInterval(id);
   }, []);
 
-  // Auto-save every 5 seconds + on page unload
   useEffect(() => {
-    const saveTimer = window.setInterval(() => {
-      saveGame(stateRef.current);
-    }, 5000);
-    const onUnload = () => saveGame(stateRef.current);
+    const id = setInterval(() => saveGameToStorage(stateRef.current), 10_000);
+    const onUnload = () => saveGameToStorage(stateRef.current);
     window.addEventListener('beforeunload', onUnload);
     return () => {
-      window.clearInterval(saveTimer);
+      clearInterval(id);
       window.removeEventListener('beforeunload', onUnload);
     };
   }, []);
 
-  const metrics = useMemo(
-    () => computeDerivedMetrics(state, state.lastTickAt),
-    [state],
-  );
+  const metrics = useMemo(() => computeDerivedMetrics(state, state.lastTickAt), [state]);
 
-  // Manual actions
-  const handleManualData = useCallback(() => {
-    setState((prev) => {
-      const now = Date.now();
-      const m = computeDerivedMetrics(prev, now);
-      const gain =
-        (1.2 + prev.eraIndex * 0.9) *
-        (prev.researched.includes('res_data_compression') ? 1.6 : 1) *
-        m.globalMultiplier;
-      return {
-        ...prev,
-        data: prev.data + gain,
-        totalDataEarned: prev.totalDataEarned + gain,
-        manualClicks: prev.manualClicks + 1,
-      };
-    });
-  }, []);
+  const handleToggleDrawer = (tab: DrawerTab) => {
+    setDrawer((prev) => (prev === tab ? null : tab));
+  };
 
-  const handleManualPrompt = useCallback(() => {
-    setState((prev) => {
-      const now = Date.now();
-      const m = computeDerivedMetrics(prev, now);
-      const gain =
-        (4 + prev.eraIndex * 5 + m.grossMoneyPerSec * 0.15) *
-        m.globalMultiplier;
-      return {
-        ...prev,
-        money: prev.money + gain,
-        totalMoneyEarned: prev.totalMoneyEarned + gain,
-        runMoneyEarned: prev.runMoneyEarned + gain,
-        heat: Math.min(100, prev.heat + 0.6),
-        manualClicks: prev.manualClicks + 1,
-      };
-    });
-  }, []);
+  const handleOpenAI = (id: AITypeId) => {
+    setAiDrawerFocus(id);
+    setDrawer('ais');
+  };
 
-  const handleManualCool = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      heat: Math.max(15, prev.heat - 6),
-      throttled: prev.throttled && prev.heat - 6 > 60,
-    }));
-  }, []);
-
-  const handleManualAlign = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      alignment: Math.min(100, prev.alignment + 3),
-    }));
-  }, []);
-
-  // Hardware & Research
-  const handleBuyHardware = useCallback((hwId: string) => {
-    setState((prev) => {
-      const hw = HARDWARE_DEFS.find((h) => h.id === hwId);
-      if (!hw) return prev;
-      if (hw.requiredResearch && !prev.researched.includes(hw.requiredResearch)) {
-        return prev;
-      }
-      const owned = prev.hardware[hwId] ?? 0;
-      const cost = getHardwareCost(hw, owned);
-      if (prev.money < cost) return prev;
-      const now = Date.now();
-      return {
-        ...prev,
-        money: prev.money - cost,
-        hardware: { ...prev.hardware, [hwId]: owned + 1 },
-        logs: pushLog(
-          prev.logs,
-          'Infra',
-          `${hw.name} instalado (total: x${owned + 1}).`,
-          'info',
-          now,
-        ),
-      };
-    });
-  }, []);
-
-  const handleBuyResearch = useCallback((resId: string) => {
-    setState((prev) => {
-      if (!canResearch(prev, resId)) return prev;
-      const def = RESEARCH_DEFS.find((r) => r.id === resId);
-      if (!def) return prev;
-      const now = Date.now();
-      return {
-        ...prev,
-        money: prev.money - def.moneyCost,
-        data: prev.data - def.dataCost,
-        researched: [...prev.researched, resId],
-        logs: pushLog(
-          prev.logs,
-          'Pesquisa',
-          `Concluída: ${def.name} — ${def.effectText}`,
-          'success',
-          now,
-        ),
-      };
-    });
-  }, []);
-
-  // AI Management
-  const handleCreateAI = useCallback((typeId: AITypeId) => {
-    setState((prev) => {
-      const def = AI_TYPES[typeId];
-      if (def.requiredResearch && !prev.researched.includes(def.requiredResearch)) {
-        return prev;
-      }
-      const existing = prev.ais.filter((a) => a.typeId === typeId).length;
-      const cost = getCreateAICost(typeId, existing);
-      if (prev.money < cost.money || prev.data < cost.data) return prev;
-      const now = Date.now();
-      const instance = createAIInstance(typeId, existing, prev.neuralNodes, now);
-      return {
-        ...prev,
-        money: prev.money - cost.money,
-        data: prev.data - cost.data,
-        ais: [instance, ...prev.ais],
-        logs: pushLog(
-          prev.logs,
-          instance.name,
-          `Instanciada (${def.role})${
-            instance.traits.length > 0 ? ` • Traits: ${instance.traits.join(', ')}` : ''
-          }.`,
-          typeId === 'architect' ? 'singularity' : 'success',
-          now,
-        ),
-      };
-    });
-  }, []);
-
-  const handleUpgradeAI = useCallback((aiId: string) => {
-    setState((prev) => {
-      const ai = prev.ais.find((a) => a.id === aiId);
-      if (!ai) return prev;
-      const cost = getUpgradeAICost(ai, prev.neuralNodes);
-      if (prev.money < cost.money || prev.data < cost.data) return prev;
-      const now = Date.now();
-      return {
-        ...prev,
-        money: prev.money - cost.money,
-        data: prev.data - cost.data,
-        ais: prev.ais.map((a) =>
-          a.id === aiId ? { ...a, level: a.level + 1 } : a,
-        ),
-        logs: pushLog(
-          prev.logs,
-          ai.name,
-          `Treinamento concluído: evoluída para Nível ${ai.level + 1}!`,
-          'info',
-          now,
-        ),
-      };
-    });
-  }, []);
-
-  const handleToggleAI = useCallback((aiId: string) => {
-    setState((prev) => ({
-      ...prev,
-      ais: prev.ais.map((a) =>
-        a.id === aiId ? { ...a, enabled: !a.enabled } : a,
-      ),
-    }));
-  }, []);
-
-  const handleToggleOverclockAI = useCallback((aiId: string) => {
-    setState((prev) => ({
-      ...prev,
-      ais: prev.ais.map((a) =>
-        a.id === aiId ? { ...a, overclocked: !a.overclocked } : a,
-      ),
-    }));
-  }, []);
-
-  const handleRebootAI = useCallback((aiId: string) => {
-    setState((prev) => {
-      const now = Date.now();
-      const target = prev.ais.find((a) => a.id === aiId);
-      if (!target) return prev;
-      return {
-        ...prev,
-        ais: prev.ais.map((a) =>
-          a.id === aiId
-            ? { ...a, hallucinatingUntil: 0, rebootingUntil: now + 6_000 }
-            : a,
-        ),
-        logs: pushLog(
-          prev.logs,
-          target.name,
-          'Reinicialização manual iniciada (6s). Pesos estabilizados.',
-          'info',
-          now,
-        ),
-      };
-    });
-  }, []);
-
-  const handleResolveEvent = useCallback((choiceId: string) => {
-    setState((prev) => resolveEventChoice(prev, choiceId, Date.now()));
-  }, []);
-
-  // Prestige & Neural Tree
-  const handleUnlockNeural = useCallback((nodeId: string) => {
-    setState((prev) => {
-      if (!canUnlockNeuralNode(prev, nodeId)) return prev;
-      const node = NEURAL_NODES.find((n) => n.id === nodeId);
-      if (!node) return prev;
-      const now = Date.now();
-      return {
-        ...prev,
-        quantumCores: prev.quantumCores - node.cost,
-        neuralNodes: [...prev.neuralNodes, nodeId],
-        logs: pushLog(
-          prev.logs,
-          'Rede Neural',
-          `Sinapse desbloqueada: ${node.name} (${node.effectSummary})`,
-          'singularity',
-          now,
-        ),
-      };
-    });
-  }, []);
-
-  const handleTriggerSingularity = useCallback(() => {
-    setState((prev) => {
-      const next = triggerSingularity(prev);
-      saveGame(next);
-      return next;
-    });
-  }, []);
-
-  const handleToggleOverdrive = useCallback(() => {
-    setState((prev) => ({ ...prev, overdriveMode: !prev.overdriveMode }));
-  }, []);
-
-  // Save / Import / Reset
-  const handleImportSave = useCallback((rawJson: string): boolean => {
+  const handleImportSave = (rawJson: string): boolean => {
     try {
       const parsed = JSON.parse(rawJson) as GameState;
-      if (!parsed || typeof parsed.money !== 'number') return false;
-      const merged: GameState = {
-        ...createInitialState(),
-        ...parsed,
-        lastTickAt: Date.now(),
-      };
-      setState(merged);
-      saveGame(merged);
+      if (!parsed || typeof parsed.money !== 'number' || !parsed.ais) return false;
+      setState({ ...parsed, lastTickAt: Date.now() });
+      saveGameToStorage(parsed);
       return true;
     } catch {
       return false;
     }
-  }, []);
+  };
 
-  const handleHardReset = useCallback(() => {
+  const handleHardReset = () => {
+    localStorage.removeItem(SAVE_KEY);
     const fresh = createInitialState();
     setState(fresh);
-    saveGame(fresh);
-  }, []);
+    saveGameToStorage(fresh);
+    setDrawer(null);
+    setShowNeural(false);
+    setShowSettings(false);
+  };
 
   return (
-    <div className="app-shell">
-      <TopBar
+    <div className="game-root">
+      <GameScene
         state={state}
         metrics={metrics}
-        onOpenNeural={() => setShowNeural(true)}
-        onOpenSettings={() => setShowSettings(true)}
-        onToggleOverdrive={handleToggleOverdrive}
+        onCoreClick={() => setState((s) => runManualPrompt(s))}
+        onSelectAI={handleOpenAI}
       />
 
-      <div className="workspace-grid">
-        <HardwarePanel
-          state={state}
-          onBuyHardware={handleBuyHardware}
-          onBuyResearch={handleBuyResearch}
-          mobileActive={mobileTab === 'infra'}
-        />
+      <Hud
+        state={state}
+        metrics={metrics}
+        activeDrawer={drawer}
+        onToggleDrawer={handleToggleDrawer}
+        onOpenNeural={() => {
+          if (hasFeature(state, 'neural')) setShowNeural(true);
+          else setDrawer('locations');
+        }}
+        onOpenSettings={() => setShowSettings(true)}
+        onPrompt={() => setState((s) => runManualPrompt(s))}
+        onCollectData={() => setState((s) => collectManualData(s))}
+        onDissipateHeat={() => setState((s) => dissipateHeatManual(s))}
+        onStabilizeAlign={() => setState((s) => stabilizeAlignmentManual(s))}
+        onResolveEvent={(cid) => setState((s) => resolveActiveEvent(s, cid))}
+        onToggleOverdrive={() => setState((s) => ({ ...s, overdriveMode: !s.overdriveMode }))}
+      />
 
-        <AICenterPanel
-          state={state}
-          metrics={metrics}
-          onManualData={handleManualData}
-          onManualPrompt={handleManualPrompt}
-          onManualCool={handleManualCool}
-          onManualAlign={handleManualAlign}
-          onCreateAI={handleCreateAI}
-          onUpgradeAI={handleUpgradeAI}
-          onToggleAI={handleToggleAI}
-          onToggleOverclockAI={handleToggleOverclockAI}
-          onRebootAI={handleRebootAI}
-          mobileActive={mobileTab === 'ais'}
-        />
-
-        <RightPanel
+      {drawer === 'hardware' && (
+        <HardwareDrawer
           state={state}
           metrics={metrics}
-          onResolveEvent={handleResolveEvent}
-          mobileActive={mobileTab === 'logs'}
+          onBuy={(id) => setState((s) => buyHardware(s, id))}
+          onSell={(id) => setState((s) => sellHardware(s, id))}
+          onClose={() => setDrawer(null)}
         />
-      </div>
+      )}
 
-      {/* Mobile Tab Navigation */}
-      <nav className="mobile-nav" aria-label="Navegação Mobile">
-        <button
-          className={`mobile-nav-btn ${mobileTab === 'infra' ? 'active' : ''}`}
-          onClick={() => setMobileTab('infra')}
-        >
-          <Server size={16} />
-          <span>Infra</span>
-        </button>
-        <button
-          className={`mobile-nav-btn ${mobileTab === 'ais' ? 'active' : ''}`}
-          onClick={() => setMobileTab('ais')}
-        >
-          <Bot size={16} />
-          <span>IAs ({state.ais.length})</span>
-        </button>
-        <button
-          className={`mobile-nav-btn ${mobileTab === 'logs' ? 'active' : ''}`}
-          onClick={() => setMobileTab('logs')}
-        >
-          <Radio size={16} />
-          <span>
-            Logs {state.activeEvent ? '(!)' : ''}
-          </span>
-        </button>
-      </nav>
+      {drawer === 'ais' && (
+        <AIDrawer
+          state={state}
+          metrics={metrics}
+          initialAI={aiDrawerFocus}
+          onUnlockAI={(id) => setState((s) => unlockAI(s, id))}
+          onUpgradeAI={(id) => setState((s) => upgradeAI(s, id))}
+          onUnlockSkill={(id, sk) => setState((s) => unlockAISkill(s, id, sk))}
+          onToggleEnabled={(id) => setState((s) => toggleAIEnabled(s, id))}
+          onToggleOverclock={(id) => setState((s) => toggleAIOverclock(s, id))}
+          onRebootAI={(id) => setState((s) => rebootAI(s, id))}
+          onClose={() => setDrawer(null)}
+        />
+      )}
+
+      {drawer === 'research' && (
+        <ResearchDrawer
+          state={state}
+          onBuy={(id) => setState((s) => buyResearch(s, id))}
+          onClose={() => setDrawer(null)}
+        />
+      )}
+
+      {drawer === 'locations' && (
+        <LocationsDrawer
+          state={state}
+          onBuyLocation={(loc) => setState((s) => buyLocation(s, loc))}
+          onClose={() => setDrawer(null)}
+        />
+      )}
+
+      {drawer === 'logs' && <LogsDrawer state={state} onClose={() => setDrawer(null)} />}
 
       {showNeural && (
         <NeuralTreeModal
           state={state}
           metrics={metrics}
-          onUnlockNode={handleUnlockNeural}
-          onTriggerSingularity={handleTriggerSingularity}
+          onUnlockNode={(id) => setState((s) => unlockNeuralNode(s, id))}
+          onTriggerSingularity={() => {
+            setState((s) => triggerSingularity(s));
+            setShowNeural(false);
+          }}
           onClose={() => setShowNeural(false)}
-        />
-      )}
-
-      {offlineReport && (
-        <OfflineModal
-          report={offlineReport}
-          onClose={() => setOfflineReport(null)}
         />
       )}
 
@@ -414,10 +188,14 @@ export function App() {
         <SettingsModal
           state={state}
           onClose={() => setShowSettings(false)}
-          onManualSave={() => saveGame(state)}
+          onManualSave={() => saveGameToStorage(state)}
           onImportSave={handleImportSave}
           onHardReset={handleHardReset}
         />
+      )}
+
+      {offlineReport && (
+        <OfflineModal report={offlineReport} onClose={() => setOfflineReport(null)} />
       )}
     </div>
   );

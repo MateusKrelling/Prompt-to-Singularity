@@ -114,7 +114,7 @@ export const NeuralTreeModal: React.FC<NeuralTreeModalProps> = ({
     setZoom((z) => Math.min(1.8, Math.max(0.45, Number((z + delta).toFixed(2)))));
   };
 
-  const hasArchitect = state.ais.some((a) => a.typeId === 'architect');
+  const hasArchitect = Boolean(state.ais.architect?.unlocked);
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Rede Neural da Singularidade">

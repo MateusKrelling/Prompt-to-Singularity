@@ -1,4 +1,4 @@
-import type { AITypeId } from './types';
+import type { AITypeId, LocationId } from './types';
 
 const ASSET_BASE = 'https://mateuskrelling.github.io/criador-assets-jogos/assets';
 
@@ -39,24 +39,16 @@ export const HARDWARE_SPRITES: Record<string, string> = {
   eng_smr: assetGif('recurso-compute'),
 };
 
-export function getEraSceneSprite(eraIndex: number): {
-  url: string;
-  caption: string;
-} {
-  if (eraIndex <= 1) {
-    return {
-      url: assetGif('quarto-pc-velho'),
-      caption: 'Quarto & Estação Retrô',
-    };
+export const LOCATION_SCENES: Record<LocationId, string> = {
+  quarto: assetGif('quarto-pc-velho'),
+  escritorio: assetGif('escritorio-coworking'),
+  startup: assetGif('startup-hq'),
+  mega: assetGif('megacidade-datacenter'),
+};
+
+export function getLocationSceneSprite(location: LocationId, singularities = 0): string {
+  if (singularities > 0 && location === 'mega') {
+    return assetGif('ponte-orbital-singularidade');
   }
-  if (eraIndex <= 3) {
-    return {
-      url: assetGif('megacidade-datacenter'),
-      caption: 'Megacidade & Data Centers',
-    };
-  }
-  return {
-    url: assetGif('ponte-orbital-singularidade'),
-    caption: 'Ponte Orbital da Singularidade',
-  };
+  return LOCATION_SCENES[location];
 }
