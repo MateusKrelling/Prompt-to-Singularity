@@ -112,6 +112,22 @@ body,
   transform: translate(-50%, -50%) scale(0.92);
 }
 
+.scene-data-spot {
+  width: 60px;
+  height: 60px;
+  border-color: rgba(16, 185, 129, 0.75);
+  background: rgba(6, 78, 59, 0.45);
+  color: #d1fae5;
+}
+
+.scene-data-spot .scene-core-ring {
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.float-data {
+  color: #22d3ee;
+}
+
 .scene-core-ring {
   position: absolute;
   inset: -8px;

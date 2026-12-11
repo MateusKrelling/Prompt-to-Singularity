@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { AI_SPRITES, HARDWARE_SPRITES, getLocationSceneSprite } from '../game/assets';
 import { AI_TYPE_ORDER, AI_TYPES, HARDWARE_DEFS, LOCATIONS } from '../game/data';
-import { formatMoney } from '../game/format';
+import { formatData, formatMoney } from '../game/format';
 import type { AITypeId, DerivedMetrics, GameState } from '../game/types';
 import { PixelSprite } from './PixelSprite';
 
@@ -16,6 +16,7 @@ interface GameSceneProps {
   state: GameState;
   metrics: DerivedMetrics;
   onCoreClick: () => void;
+  onDataClick: () => void;
   onSelectAI: (id: AITypeId) => void;
 }
 
@@ -23,9 +24,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
   state,
   metrics,
   onCoreClick,
+  onDataClick,
   onSelectAI,
 }) => {
   const [floats, setFloats] = useState<FloatText[]>([]);
+  const [dataFloats, setDataFloats] = useState<FloatText[]>([]);
   const loc = LOCATIONS[state.location];
   const sceneUrl = getLocationSceneSprite(state.location, state.singularities);
 
@@ -38,6 +41,18 @@ export const GameScene: React.FC<GameSceneProps> = ({
     setFloats((prev) => [...prev.slice(-8), { id, x, y, text: `+${formatMoney(metrics.promptGain)}` }]);
     setTimeout(() => {
       setFloats((prev) => prev.filter((f) => f.id !== id));
+    }, 850);
+  };
+
+  const handleDataClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    onDataClick();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const id = Date.now() + Math.random();
+    setDataFloats((prev) => [...prev.slice(-8), { id, x, y, text: `+${formatData(metrics.dataClickGain)}` }]);
+    setTimeout(() => {
+      setDataFloats((prev) => prev.filter((f) => f.id !== id));
     }, 850);
   };
 
@@ -73,6 +88,23 @@ export const GameScene: React.FC<GameSceneProps> = ({
           <span className="scene-core-label">PROMPT</span>
           {floats.map((f) => (
             <span key={f.id} className="float-gain" style={{ left: f.x, top: f.y }}>
+              {f.text}
+            </span>
+          ))}
+        </button>
+
+        {/* Data click spot next to PROMPT */}
+        <button
+          type="button"
+          className="scene-core-spot scene-data-spot"
+          style={{ left: `${loc.coreSpot.x + 11}%`, top: `${loc.coreSpot.y + 4}%` }}
+          onClick={handleDataClick}
+          title="Clique para coletar Dados manualmente"
+        >
+          <span className="scene-core-ring" />
+          <span className="scene-core-label">DADOS</span>
+          {dataFloats.map((f) => (
+            <span key={f.id} className="float-gain float-data" style={{ left: f.x, top: f.y }}>
               {f.text}
             </span>
           ))}

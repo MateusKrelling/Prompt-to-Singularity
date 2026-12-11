@@ -33,8 +33,6 @@ interface HudProps {
   onToggleDrawer: (tab: DrawerTab) => void;
   onOpenNeural: () => void;
   onOpenSettings: () => void;
-  onPrompt: () => void;
-  onCollectData: () => void;
   onDissipateHeat: () => void;
   onStabilizeAlign: () => void;
   onResolveEvent: (choiceId: string) => void;
@@ -48,8 +46,6 @@ export const Hud: React.FC<HudProps> = ({
   onToggleDrawer,
   onOpenNeural,
   onOpenSettings,
-  onPrompt,
-  onCollectData,
   onDissipateHeat,
   onStabilizeAlign,
   onResolveEvent,
@@ -174,25 +170,21 @@ export const Hud: React.FC<HudProps> = ({
         </div>
       )}
 
-      {/* Bottom-center manual actions */}
-      <div className="hud-actions">
-        <button type="button" className="btn btn-primary" onClick={onPrompt}>
-          Rodar Prompt <span className="mono">+{formatMoney(metrics.promptGain)}</span>
-        </button>
-        <button type="button" className="btn btn-cyan" onClick={onCollectData}>
-          Coletar Dados <span className="mono">+{formatData(metrics.dataClickGain)}</span>
-        </button>
-        {state.heat > 60 && (
-          <button type="button" className="btn btn-danger" onClick={onDissipateHeat}>
-            Dissipar Calor (-8°C)
-          </button>
-        )}
-        {state.alignment < 70 && (
-          <button type="button" className="btn btn-emerald" onClick={onStabilizeAlign}>
-            Calibrar Ética (+6%)
-          </button>
-        )}
-      </div>
+      {/* Bottom-center emergency actions */}
+      {(state.heat > 60 || state.alignment < 70) && (
+        <div className="hud-actions">
+          {state.heat > 60 && (
+            <button type="button" className="btn btn-danger" onClick={onDissipateHeat}>
+              Dissipar Calor (-8°C)
+            </button>
+          )}
+          {state.alignment < 70 && (
+            <button type="button" className="btn btn-emerald" onClick={onStabilizeAlign}>
+              Calibrar Ética (+6%)
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Mini Log Ticker */}
       {latestLog && (

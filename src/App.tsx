@@ -107,6 +107,7 @@ export function App() {
         state={state}
         metrics={metrics}
         onCoreClick={() => setState((s) => runManualPrompt(s))}
+        onDataClick={() => setState((s) => collectManualData(s))}
         onSelectAI={handleOpenAI}
       />
 
@@ -120,8 +121,6 @@ export function App() {
           else setDrawer('locations');
         }}
         onOpenSettings={() => setShowSettings(true)}
-        onPrompt={() => setState((s) => runManualPrompt(s))}
-        onCollectData={() => setState((s) => collectManualData(s))}
         onDissipateHeat={() => setState((s) => dissipateHeatManual(s))}
         onStabilizeAlign={() => setState((s) => stabilizeAlignmentManual(s))}
         onResolveEvent={(cid) => setState((s) => resolveActiveEvent(s, cid))}
