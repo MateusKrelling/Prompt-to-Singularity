@@ -15,6 +15,7 @@ import {
   Wind,
   Zap,
 } from 'lucide-react';
+import { AI_SPRITES, getEraSceneSprite } from '../game/assets';
 import { AI_TRAITS, AI_TYPE_ORDER, AI_TYPES, RESEARCH_DEFS } from '../game/data';
 import {
   getCreateAICost,
@@ -28,6 +29,7 @@ import {
   formatParameters,
 } from '../game/format';
 import type { AITypeId, DerivedMetrics, GameState } from '../game/types';
+import { PixelSprite } from './PixelSprite';
 
 interface AICenterPanelProps {
   state: GameState;
@@ -60,6 +62,7 @@ export const AICenterPanel: React.FC<AICenterPanelProps> = ({
 }) => {
   const [showCatalog, setShowCatalog] = useState(state.ais.length === 0);
   const now = state.lastTickAt;
+  const eraScene = getEraSceneSprite(state.eraIndex);
 
   const manualDataGain =
     (1.2 + state.eraIndex * 0.9) *
@@ -133,6 +136,34 @@ export const AICenterPanel: React.FC<AICenterPanelProps> = ({
       </div>
 
       <div className="panel-scroll">
+        {/* Live Pixel-Art Era Scene Banner */}
+        <div className="era-scene-banner">
+          <img
+            src={eraScene.url}
+            alt={eraScene.caption}
+            className="era-scene-img"
+          />
+          <div className="era-scene-overlay">
+            <div className="era-scene-row">
+              <span className="era-scene-title">
+                {metrics.eraName} — {eraScene.caption}
+              </span>
+              <span className="era-scene-sub">
+                Singularidade {Math.round(metrics.singularityProgress * 100)}%
+              </span>
+            </div>
+            <div className="mini-bar" style={{ background: 'rgba(255,255,255,0.16)' }}>
+              <div
+                className="mini-bar-fill"
+                style={{
+                  width: `${metrics.singularityProgress * 100}%`,
+                  backgroundColor: '#fbbf24',
+                }}
+              />
+            </div>
+          </div>
+        </div>
+
         {/* Create AI Catalog */}
         {showCatalog && (
           <>
@@ -160,25 +191,20 @@ export const AICenterPanel: React.FC<AICenterPanelProps> = ({
                   <div key={typeId} className="ai-template-card">
                     <div>
                       <div className="ai-template-head">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                          <span
-                            className="ai-dot"
-                            style={{ backgroundColor: def.accent }}
-                          />
-                          <strong style={{ fontSize: 13 }}>{def.name}</strong>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <div className="sprite-thumb sm">
+                            <PixelSprite src={AI_SPRITES[typeId]} alt={def.name} size={30} />
+                          </div>
+                          <div>
+                            <strong style={{ fontSize: 13, display: 'block' }}>{def.name}</strong>
+                            <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                              {def.role}
+                            </span>
+                          </div>
                         </div>
                         <span className="stat-pill mono">x{existing}</span>
                       </div>
-                      <div
-                        style={{
-                          fontSize: 11,
-                          color: 'var(--text-muted)',
-                          margin: '3px 0 6px',
-                        }}
-                      >
-                        {def.role}
-                      </div>
-                      <div className="list-card-desc">{def.description}</div>
+                      <div className="list-card-desc" style={{ marginTop: 6 }}>{def.description}</div>
                     </div>
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -303,17 +329,27 @@ export const AICenterPanel: React.FC<AICenterPanelProps> = ({
                 >
                   <div className="ai-card-header">
                     <div className="ai-name-wrap">
-                      <span
-                        className="ai-dot"
-                        style={{
-                          backgroundColor: isHallucinating
-                            ? '#ef4444'
-                            : !ai.enabled
-                              ? '#64748b'
-                              : def.accent,
-                        }}
-                      />
-                      <span className="ai-name">{ai.name}</span>
+                      <div className="sprite-thumb sm">
+                        <PixelSprite src={AI_SPRITES[ai.typeId]} alt={def.name} size={30} />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                          <span
+                            className="ai-dot"
+                            style={{
+                              backgroundColor: isHallucinating
+                                ? '#ef4444'
+                                : !ai.enabled
+                                  ? '#64748b'
+                                  : def.accent,
+                            }}
+                          />
+                          <span className="ai-name">{ai.name}</span>
+                        </div>
+                        <div style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+                          {def.role}
+                        </div>
+                      </div>
                     </div>
                     <span className="ai-params-badge" title="Nível e Parâmetros do Modelo">
                       Nv.{ai.level} • {formatParameters(ai.level)}
@@ -321,7 +357,7 @@ export const AICenterPanel: React.FC<AICenterPanelProps> = ({
                   </div>
 
                   <div className="ai-role-line">
-                    <span>{def.role}</span>
+                    <span>Status</span>
                     <span className="mono" style={{ fontSize: 11 }}>
                       {isRebooting
                         ? `Reiniciando (${rebootSec}s)`

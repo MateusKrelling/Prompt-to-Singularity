@@ -1,18 +1,14 @@
 import React from 'react';
 import {
   Activity,
-  Cpu,
-  Database,
-  DollarSign,
-  Flame,
-  Network,
   Settings,
-  ShieldCheck,
   Sparkles,
   Zap,
 } from 'lucide-react';
+import { RESOURCE_SPRITES } from '../game/assets';
 import { formatData, formatFlops, formatMoney } from '../game/format';
 import type { DerivedMetrics, GameState } from '../game/types';
+import { PixelSprite } from './PixelSprite';
 
 interface TopBarProps {
   state: GameState;
@@ -70,7 +66,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="metric-chip" title="Dinheiro disponível e taxa líquida (receita - energia)">
           <div className="metric-label">
             <span>Dinheiro</span>
-            <DollarSign size={12} color="#10b981" />
+            <PixelSprite src={RESOURCE_SPRITES.money} alt="Dinheiro" size={16} />
           </div>
           <div className="metric-value-row">
             <span className="metric-value mono">{formatMoney(state.money)}</span>
@@ -87,7 +83,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="metric-chip" title="Dados (TB) usados para treinar e evoluir IAs">
           <div className="metric-label">
             <span>Dados</span>
-            <Database size={12} color="#22d3ee" />
+            <PixelSprite src={RESOURCE_SPRITES.data} alt="Dados" size={16} />
           </div>
           <div className="metric-value-row">
             <span className="metric-value mono">{formatData(state.data)}</span>
@@ -104,7 +100,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <div className="metric-label">
             <span>Compute</span>
-            <Cpu size={12} color="#f59e0b" />
+            <PixelSprite src={RESOURCE_SPRITES.compute} alt="Compute" size={16} />
           </div>
           <div className="metric-value-row">
             <span className="metric-value mono">
@@ -135,7 +131,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <div className="metric-label">
             <span>{state.throttled ? 'THROTTLING' : 'Calor & Energia'}</span>
-            <Flame size={12} color={heatColor} />
+            <PixelSprite src={RESOURCE_SPRITES.heat} alt="Calor e Energia" size={16} />
           </div>
           <div className="metric-value-row">
             <span className="metric-value mono">{state.heat.toFixed(0)}%</span>
@@ -158,7 +154,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <div className="metric-label">
             <span>Alinhamento</span>
-            <ShieldCheck size={12} color={alignColor} />
+            <PixelSprite src={RESOURCE_SPRITES.alignment} alt="Alinhamento" size={16} />
           </div>
           <div className="metric-value-row">
             <span className="metric-value mono">{state.alignment.toFixed(0)}%</span>
@@ -214,7 +210,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={onOpenNeural}
           title="Abrir Rede Neural & Prestígio da Singularidade"
         >
-          <Network size={14} />
+          <PixelSprite src={RESOURCE_SPRITES.quantumCore} alt="Núcleo Quântico" size={18} />
           <span>
             {metrics.canPrestige
               ? `Singularidade (+${metrics.pendingQuantumCores})`

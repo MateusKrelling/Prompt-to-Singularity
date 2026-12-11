@@ -3,16 +3,17 @@ import {
   Check,
   LocateFixed,
   Lock,
-  Network,
   Sparkles,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { RESOURCE_SPRITES } from '../game/assets';
 import { NEURAL_NODES, SINGULARITY_COMPUTE_REQ } from '../game/data';
 import { canUnlockNeuralNode } from '../game/engine';
 import { formatFlops } from '../game/format';
 import type { DerivedMetrics, GameState, NeuralNodeDef } from '../game/types';
+import { PixelSprite } from './PixelSprite';
 
 interface NeuralTreeModalProps {
   state: GameState;
@@ -120,7 +121,7 @@ export const NeuralTreeModal: React.FC<NeuralTreeModalProps> = ({
       <div className="modal-card wide">
         <div className="modal-header">
           <h3 className="modal-title">
-            <Network size={18} color="#fbbf24" />
+            <PixelSprite src={RESOURCE_SPRITES.quantumCore} alt="Núcleo Quântico" size={22} />
             Rede Neural Quântica
             <span className="stat-pill warn mono" style={{ marginLeft: 8 }}>
               {state.quantumCores} Núcleos Quânticos

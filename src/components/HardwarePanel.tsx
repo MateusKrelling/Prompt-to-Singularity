@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { Check, Cpu, FlaskConical, Lock, Server, Wind, Zap } from 'lucide-react';
+import { HARDWARE_SPRITES } from '../game/assets';
 import { HARDWARE_DEFS, RESEARCH_DEFS } from '../game/data';
 import { canResearch, getHardwareCost } from '../game/engine';
 import { formatData, formatFlops, formatMoney } from '../game/format';
 import type { GameState } from '../game/types';
+import { PixelSprite } from './PixelSprite';
 
 interface HardwarePanelProps {
   state: GameState;
@@ -84,11 +86,19 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
               ? RESEARCH_DEFS.find((r) => r.id === hw.requiredResearch)?.name
               : '';
             const affordable = !locked && state.money >= cost;
+            const sprite = HARDWARE_SPRITES[hw.id];
 
             return (
               <div key={hw.id} className="list-card">
                 <div className="list-card-top">
-                  <span className="list-card-title">{hw.name}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                    {sprite && (
+                      <div className="sprite-thumb sm">
+                        <PixelSprite src={sprite} alt={hw.name} size={30} />
+                      </div>
+                    )}
+                    <span className="list-card-title">{hw.name}</span>
+                  </div>
                   <span className="owned-badge">x{owned}</span>
                 </div>
                 <div className="list-card-desc">{hw.description}</div>
@@ -137,18 +147,26 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
               ? RESEARCH_DEFS.find((r) => r.id === hw.requiredResearch)?.name
               : '';
             const affordable = !locked && state.money >= cost;
+            const sprite = HARDWARE_SPRITES[hw.id];
 
             return (
               <div key={hw.id} className="list-card">
                 <div className="list-card-top">
-                  <span className="list-card-title" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                    {hw.category === 'energy' ? (
-                      <Zap size={13} color="#10b981" />
-                    ) : (
-                      <Wind size={13} color="#22d3ee" />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                    {sprite && (
+                      <div className="sprite-thumb sm">
+                        <PixelSprite src={sprite} alt={hw.name} size={28} />
+                      </div>
                     )}
-                    {hw.name}
-                  </span>
+                    <span className="list-card-title" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                      {hw.category === 'energy' ? (
+                        <Zap size={13} color="#10b981" />
+                      ) : (
+                        <Wind size={13} color="#22d3ee" />
+                      )}
+                      {hw.name}
+                    </span>
+                  </div>
                   <span className="owned-badge">x{owned}</span>
                 </div>
                 <div className="list-card-desc">{hw.description}</div>
