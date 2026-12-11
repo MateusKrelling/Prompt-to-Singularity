@@ -3,7 +3,7 @@ import type { AITypeId, LocationId } from './types';
 const ASSET_BASE = 'https://mateuskrelling.github.io/criador-assets-jogos/assets';
 
 export function assetGif(id: string): string {
-  return `${ASSET_BASE}/${id}/${id}.gif`;
+  return `${ASSET_BASE}/${id}/${id}.gif?v=3`;
 }
 
 export const RESOURCE_SPRITES = {

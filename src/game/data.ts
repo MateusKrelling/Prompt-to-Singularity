@@ -27,7 +27,7 @@ export const LOCATIONS: Record<LocationId, LocationDef> = {
     features: [],
     unlockText: ['IA Assistente e IA Mineradora', 'PCs Antigos e Exaustores', 'Prompts e coleta manual'],
     scene: 'quarto-pc-velho',
-    coreSpot: { x: 46, y: 38 },
+    coreSpot: { x: 55, y: 46 },
   },
   escritorio: {
     id: 'escritorio',
@@ -47,7 +47,7 @@ export const LOCATIONS: Record<LocationId, LocationDef> = {
       'Limite de hardware 6 → 18',
     ],
     scene: 'escritorio-coworking',
-    coreSpot: { x: 48, y: 43 },
+    coreSpot: { x: 48, y: 54 },
   },
   startup: {
     id: 'startup',
@@ -66,7 +66,7 @@ export const LOCATIONS: Record<LocationId, LocationDef> = {
       'Limite de hardware 18 → 40',
     ],
     scene: 'startup-hq',
-    coreSpot: { x: 50, y: 30 },
+    coreSpot: { x: 46, y: 54 },
   },
   mega: {
     id: 'mega',
@@ -86,7 +86,7 @@ export const LOCATIONS: Record<LocationId, LocationDef> = {
       'Limite de hardware 40 → 120',
     ],
     scene: 'megacidade-datacenter',
-    coreSpot: { x: 51, y: 50 },
+    coreSpot: { x: 50, y: 50 },
   },
 };
 
