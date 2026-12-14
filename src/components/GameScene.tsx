@@ -4,6 +4,7 @@ import { AI_TYPE_ORDER, AI_TYPES, LOCATIONS } from '../game/data';
 import { formatData, formatMoney } from '../game/format';
 import type { AITypeId, DerivedMetrics, GameState } from '../game/types';
 import { PixelSprite } from './PixelSprite';
+import { SceneMonitorsOverlay } from './SceneMonitorsOverlay';
 
 interface FloatText {
   id: number;
@@ -141,6 +142,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     <div className="scene-viewport">
       <div className="scene-stage">
         <img src={sceneUrl} alt={loc.name} className="scene-bg" />
+        <SceneMonitorsOverlay location={state.location} />
 
         {heatAlpha > 0 && (
           <div

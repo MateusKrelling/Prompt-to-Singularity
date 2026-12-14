@@ -1853,3 +1853,47 @@ body,
 .hud-actions {
   bottom: 18px;
 }
+
+/* Flicker-free Animated Monitors Overlay */
+.scene-monitors-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.mon-screen-glow {
+  opacity: 0.14;
+  animation: monGlow 2.4s ease-in-out infinite;
+}
+
+.mon-code-line {
+  stroke-dasharray: 8 4;
+  animation: monCode 1.8s linear infinite;
+}
+
+@keyframes monGlow {
+  0%, 100% { opacity: 0.08; }
+  50% { opacity: 0.26; }
+}
+
+@keyframes monCode {
+  0% { stroke-dashoffset: 0; opacity: 0.45; }
+  50% { stroke-dashoffset: -12; opacity: 1; }
+  100% { stroke-dashoffset: -24; opacity: 0.45; }
+}
+
+.mega-neural-pulse circle {
+  transform-origin: 480px 245px;
+  animation: neuralRingPulse 3.2s ease-in-out infinite;
+}
+
+.mega-neural-pulse circle:last-child {
+  animation-delay: 1.6s;
+}
+
+@keyframes neuralRingPulse {
+  0%, 100% { opacity: 0.2; transform: scale(0.92); }
+  50% { opacity: 0.65; transform: scale(1.08); }
+}
