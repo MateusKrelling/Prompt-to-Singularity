@@ -17,6 +17,7 @@ interface GameSceneProps {
   metrics: DerivedMetrics;
   onCoreClick: () => void;
   onDataClick: () => void;
+  onCollectDrop: () => string;
   onSelectAI: (id: AITypeId) => void;
   onOpenHardware: () => void;
 }
@@ -26,11 +27,13 @@ export const GameScene: React.FC<GameSceneProps> = ({
   metrics,
   onCoreClick,
   onDataClick,
+  onCollectDrop,
   onSelectAI,
   onOpenHardware,
 }) => {
   const [floats, setFloats] = useState<FloatText[]>([]);
   const [dataFloats, setDataFloats] = useState<FloatText[]>([]);
+  const [dropToast, setDropToast] = useState<{ id: number; x: number; y: number; text: string } | null>(null);
   const loc = LOCATIONS[state.location];
   const sceneUrl = getLocationSceneSprite(state.location, state.singularities);
 
@@ -58,12 +61,27 @@ export const GameScene: React.FC<GameSceneProps> = ({
     }, 850);
   };
 
+  const handleDropClick = () => {
+    const drop = state.activeDrop;
+    if (!drop) return;
+    const text = onCollectDrop();
+    if (!text) return;
+    const id = Date.now() + Math.random();
+    setDropToast({ id, x: drop.x, y: drop.y, text });
+    setTimeout(() => {
+      setDropToast((prev) => (prev?.id === id ? null : prev));
+    }, 1300);
+  };
+
   const unlockedAIs = AI_TYPE_ORDER.filter((id) => state.ais[id]?.unlocked);
   const ownedComputeHw = HARDWARE_DEFS.filter(
     (h) => h.computeAdd > 0 && (state.hardware[h.id] ?? 0) > 0,
   );
 
   const heatAlpha = state.heat > 65 ? Math.min(0.35, ((state.heat - 65) / 35) * 0.35) : 0;
+  const dropSec = state.activeDrop
+    ? Math.max(0, Math.ceil((state.activeDrop.expiresAt - state.lastTickAt) / 1000))
+    : 0;
 
   return (
     <div className="scene-viewport">
@@ -77,6 +95,40 @@ export const GameScene: React.FC<GameSceneProps> = ({
           />
         )}
         {metrics.hypeActive && <div className="scene-hype-glow" />}
+        {metrics.pulseActive && <div className="scene-pulse-glow" />}
+
+        {/* Active Combo Indicator */}
+        {metrics.comboMultiplier > 1.01 && (
+          <div
+            className="scene-combo-badge mono"
+            style={{ left: `${loc.coreSpot.x + 5}%`, top: `${loc.coreSpot.y - 12}%` }}
+          >
+            COMBO {metrics.comboMultiplier.toFixed(1)}x
+          </div>
+        )}
+
+        {/* Clickable Scenario Drop (Data Packet / Critical Bug / Viral Spark) */}
+        {state.activeDrop && (
+          <button
+            type="button"
+            className={`scene-drop kind-${state.activeDrop.kind}`}
+            style={{ left: `${state.activeDrop.x}%`, top: `${state.activeDrop.y}%` }}
+            onClick={handleDropClick}
+            title="Clique rápido para coletar recompensa!"
+          >
+            <span className="scene-drop-title">{state.activeDrop.label}</span>
+            <span className="scene-drop-timer mono">{dropSec}s</span>
+          </button>
+        )}
+
+        {dropToast && (
+          <div
+            className="scene-drop-toast"
+            style={{ left: `${dropToast.x}%`, top: `${dropToast.y}%` }}
+          >
+            {dropToast.text}
+          </div>
+        )}
 
         {/* Core click spot */}
         <button

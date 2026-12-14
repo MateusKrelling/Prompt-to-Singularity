@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AIDrawer } from './components/AIDrawer';
+import { ContractsDrawer } from './components/ContractsDrawer';
 import { GameScene } from './components/GameScene';
 import { HardwareDrawer } from './components/HardwareDrawer';
 import { Hud, type DrawerTab } from './components/Hud';
@@ -14,7 +15,9 @@ import {
   buyHardware,
   buyLocation,
   buyResearch,
+  claimContract,
   collectManualData,
+  collectScenarioDrop,
   computeDerivedMetrics,
   createInitialState,
   dissipateHeatManual,
@@ -30,6 +33,7 @@ import {
   stepGame,
   toggleAIEnabled,
   toggleAIOverclock,
+  triggerComputePulse,
   triggerSingularity,
   unlockAI,
   unlockAISkill,
@@ -109,6 +113,11 @@ export function App() {
         metrics={metrics}
         onCoreClick={() => setState((s) => runManualPrompt(s))}
         onDataClick={() => setState((s) => collectManualData(s))}
+        onCollectDrop={() => {
+          const res = collectScenarioDrop(stateRef.current);
+          setState(res.state);
+          return res.rewardText;
+        }}
         onSelectAI={handleOpenAI}
         onOpenHardware={() => setDrawer('hardware')}
       />
@@ -130,6 +139,7 @@ export function App() {
         onStabilizeAlign={() => setState((s) => stabilizeAlignmentManual(s))}
         onResolveEvent={(cid) => setState((s) => resolveActiveEvent(s, cid))}
         onToggleOverdrive={() => setState((s) => ({ ...s, overdriveMode: !s.overdriveMode }))}
+        onTriggerPulse={() => setState((s) => triggerComputePulse(s))}
       />
 
       <PerformanceMonitor state={state} metrics={metrics} />
@@ -163,6 +173,15 @@ export function App() {
         <ResearchDrawer
           state={state}
           onBuy={(id) => setState((s) => buyResearch(s, id))}
+          onClose={() => setDrawer(null)}
+        />
+      )}
+
+      {drawer === 'contracts' && (
+        <ContractsDrawer
+          state={state}
+          metrics={metrics}
+          onClaim={(id) => setState((s) => claimContract(s, id))}
           onClose={() => setDrawer(null)}
         />
       )}

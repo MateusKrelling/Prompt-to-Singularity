@@ -161,6 +161,32 @@ export interface OfflineReport {
   dataEarned: number;
 }
 
+export interface ScenarioDrop {
+  id: string;
+  kind: 'data_packet' | 'bug_fix' | 'viral_spark';
+  label: string;
+  x: number; // % 18..82
+  y: number; // % 22..72
+  expiresAt: number;
+}
+
+export type ContractKind =
+  | 'manual_prompts'
+  | 'manual_data'
+  | 'catch_drops'
+  | 'cool_streak'
+  | 'align_streak';
+
+export interface Contract {
+  id: string;
+  kind: ContractKind;
+  title: string;
+  target: number;
+  progress: number;
+  rewardType: 'money' | 'data' | 'hype';
+  rewardSeconds: number; // scales with current production
+}
+
 export interface GameState {
   version: number;
   money: number;
@@ -182,6 +208,16 @@ export interface GameState {
   autoPromptAcc: number;
   playTime: number;
   runTime: number;
+
+  // Active gameplay systems
+  comboCount: number;
+  comboUntil: number;
+  pulseUntil: number;
+  pulseCooldownUntil: number;
+  activeDrop: ScenarioDrop | null;
+  nextDropAt: number;
+  contracts: Contract[];
+  contractsCompleted: number;
 
   quantumCores: number;
   totalQuantumCoresEarned: number;
@@ -224,6 +260,8 @@ export interface DerivedMetrics {
   alignmentDriftPerSec: number;
   globalMultiplier: number;
   hypeActive: boolean;
+  pulseActive: boolean;
+  comboMultiplier: number;
   canPrestige: boolean;
   pendingQuantumCores: number;
   singularityProgress: number;

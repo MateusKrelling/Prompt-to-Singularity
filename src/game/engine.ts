@@ -16,6 +16,8 @@ import type {
   AIState,
   AITypeId,
   ActiveEvent,
+  Contract,
+  ContractKind,
   DerivedMetrics,
   FeatureId,
   GameState,
@@ -24,6 +26,7 @@ import type {
   LogEntry,
   OfflineReport,
   PerAIMetrics,
+  ScenarioDrop,
   SkillNodeDef,
 } from './types';
 
@@ -115,6 +118,43 @@ function createEmptyAIs(neuralNodes: string[]): Record<AITypeId, AIState> {
   return record;
 }
 
+const CONTRACT_TEMPLATES: {
+  kind: ContractKind;
+  title: string;
+  target: number;
+  rewardType: 'money' | 'data' | 'hype';
+  rewardSeconds: number;
+}[] = [
+  { kind: 'manual_prompts', title: 'Rodar 20 Prompts manuais', target: 20, rewardType: 'money', rewardSeconds: 45 },
+  { kind: 'manual_data', title: 'Coletar Dados 15 vezes', target: 15, rewardType: 'data', rewardSeconds: 45 },
+  { kind: 'catch_drops', title: 'Capturar 2 Pacotes/Bugs no cenário', target: 2, rewardType: 'hype', rewardSeconds: 20 },
+  { kind: 'cool_streak', title: 'Manter Calor abaixo de 65°C por 25s', target: 25, rewardType: 'data', rewardSeconds: 40 },
+  { kind: 'align_streak', title: 'Manter Alinhamento ≥ 85% por 25s', target: 25, rewardType: 'money', rewardSeconds: 40 },
+];
+
+export function createContract(excludeKinds: ContractKind[] = []): Contract {
+  const pool = CONTRACT_TEMPLATES.filter((t) => !excludeKinds.includes(t.kind));
+  const pick = (pool.length > 0 ? pool : CONTRACT_TEMPLATES)[
+    Math.floor(Math.random() * (pool.length > 0 ? pool.length : CONTRACT_TEMPLATES.length))
+  ];
+  return {
+    id: makeId('ct'),
+    kind: pick.kind,
+    title: pick.title,
+    target: pick.target,
+    progress: 0,
+    rewardType: pick.rewardType,
+    rewardSeconds: pick.rewardSeconds,
+  };
+}
+
+function createInitialContracts(): Contract[] {
+  const c1 = createContract();
+  const c2 = createContract([c1.kind]);
+  const c3 = createContract([c1.kind, c2.kind]);
+  return [c1, c2, c3];
+}
+
 export function createInitialState(
   preserves?: Partial<Pick<GameState, 'quantumCores' | 'totalQuantumCoresEarned' | 'singularities' | 'neuralNodes'>>,
 ): GameState {
@@ -154,6 +194,15 @@ export function createInitialState(
     playTime: 0,
     runTime: 0,
 
+    comboCount: 0,
+    comboUntil: 0,
+    pulseUntil: 0,
+    pulseCooldownUntil: 0,
+    activeDrop: null,
+    nextDropAt: now + 15_000,
+    contracts: createInitialContracts(),
+    contractsCompleted: 0,
+
     quantumCores: preserves?.quantumCores ?? 0,
     totalQuantumCoresEarned: preserves?.totalQuantumCoresEarned ?? 0,
     singularities: preserves?.singularities ?? 0,
@@ -161,7 +210,7 @@ export function createInitialState(
     overdriveMode: false,
 
     activeEvent: null,
-    nextEventAt: now + 45_000,
+    nextEventAt: now + 35_000,
     nextLogAt: now + 12_000,
     nextCreativePulseAt: now + 22_000,
     architectAcc: 0,
@@ -170,7 +219,7 @@ export function createInitialState(
         id: makeId('log'),
         timestamp: now,
         source: 'Sistema',
-        message: 'PC antigo ligado no quarto. Clique no monitor para rodar seu primeiro prompt.',
+        message: 'PC antigo ligado no quarto. Clique em PROMPT e DADOS para iniciar seu combo!',
         type: 'info',
       },
     ],
@@ -372,10 +421,16 @@ export function computeDerivedMetrics(state: GameState, now = Date.now()): Deriv
     perAI[id] = { money: 0, data: 0, compute: computeUse, heat: heatGen, active: true };
   }
 
+  const pulseActive = (state.pulseUntil ?? 0) > now;
+  const comboActive = (state.comboUntil ?? 0) > now && (state.comboCount ?? 0) > 0;
+  const comboMultiplier = comboActive ? 1 + Math.min(2.0, state.comboCount * 0.08) : 1;
+  const comboGlobalBoost = comboActive ? 1 + Math.min(0.25, state.comboCount * 0.01) : 1;
+
   let heatGeneration = passiveHeat + aiHeatGen;
   if (res.includes('res_liquid_cooling')) heatGeneration *= 0.9;
   if (nn.includes('nn_cryo_lattice')) heatGeneration *= 0.75;
   if (state.overdriveMode && nn.includes('nn_overdrive_mode')) heatGeneration *= 1.45;
+  if (pulseActive) heatGeneration *= 1.35;
 
   const netHeatPerSec = heatGeneration - coolingCapacity;
   const computeEfficiency =
@@ -391,7 +446,7 @@ export function computeDerivedMetrics(state: GameState, now = Date.now()): Deriv
     heatEfficiency = Math.max(0.3, 1 - (state.heat - heatThreshold) / 30);
   }
 
-  let globalMultiplier = (1 + coderBoost + sk.globalAdd) * loc.moneyMult;
+  let globalMultiplier = (1 + coderBoost + sk.globalAdd) * loc.moneyMult * comboGlobalBoost;
   if (nn.includes('nn_root')) globalMultiplier *= 1.5;
   if (nn.includes('nn_fast_synapses')) globalMultiplier *= 2.0;
   if (nn.includes('nn_recursive_echo') && state.singularities > 0) {
@@ -399,6 +454,7 @@ export function computeDerivedMetrics(state: GameState, now = Date.now()): Deriv
   }
   if (nn.includes('nn_omega_mind')) globalMultiplier *= 3.0;
   if (state.overdriveMode && nn.includes('nn_overdrive_mode')) globalMultiplier *= 2.0;
+  if (pulseActive) globalMultiplier *= 2.0;
 
   const hypeActive = state.hypeUntil > now && state.hypeMultiplier > 1;
   const hypeMult = hypeActive ? state.hypeMultiplier : 1;
@@ -429,8 +485,14 @@ export function computeDerivedMetrics(state: GameState, now = Date.now()): Deriv
   }
 
   const locIdx = locationIndex(state.location);
-  const promptGain = (1 + locIdx * 2 + grossMoneyPerSec * 0.04) * sk.clickMult * globalMultiplier * 0.5;
-  const dataClickGain = (0.4 + locIdx * 2) * dataMult * globalMultiplier * 0.35;
+  const promptGain =
+    (1 + locIdx * 2 + grossMoneyPerSec * 0.04) *
+    sk.clickMult *
+    globalMultiplier *
+    comboMultiplier *
+    0.5;
+  const dataClickGain =
+    (0.4 + locIdx * 2 + dataPerSec * 0.04) * dataMult * globalMultiplier * comboMultiplier * 0.35;
   const autoPromptPerSec =
     (res.includes('res_auto_click') ? 1 : 0) + sk.autoPromptAdd;
 
@@ -474,6 +536,8 @@ export function computeDerivedMetrics(state: GameState, now = Date.now()): Deriv
     alignmentDriftPerSec,
     globalMultiplier,
     hypeActive,
+    pulseActive,
+    comboMultiplier,
     canPrestige,
     pendingQuantumCores,
     singularityProgress,
@@ -646,16 +710,63 @@ export function stepGame(state: GameState, dtSeconds: number, now = Date.now()):
     }
   }
 
-  // Events (only from escritorio onwards)
+  // Events (enabled from quarto onwards for more active gameplay)
   let activeEvent = state.activeEvent;
   let nextEventAt = state.nextEventAt;
   if (activeEvent && now >= activeEvent.expiresAt) {
     activeEvent = null;
   }
-  if (hasFeature(state, 'events') && !activeEvent && now >= nextEventAt) {
-    nextEventAt = now + 55_000 + Math.random() * 35_000;
+  if (!activeEvent && now >= nextEventAt) {
+    nextEventAt = now + 35_000 + Math.random() * 20_000;
     activeEvent = generateEvent(state, nextMoney, now);
   }
+
+  // Scenario Drops (clickable packets/bugs/viral sparks)
+  let activeDrop = state.activeDrop ?? null;
+  let nextDropAt = state.nextDropAt ?? now + 15_000;
+  if (activeDrop && now >= activeDrop.expiresAt) {
+    activeDrop = null;
+  }
+  if (!activeDrop && now >= nextDropAt) {
+    nextDropAt = now + 18_000 + Math.random() * 12_000;
+    const roll = Math.random();
+    const kind: ScenarioDrop['kind'] =
+      roll < 0.45 ? 'data_packet' : roll < 0.8 ? 'bug_fix' : 'viral_spark';
+    const label =
+      kind === 'data_packet'
+        ? 'Pacote Dourado'
+        : kind === 'bug_fix'
+          ? 'Bug Crítico'
+          : 'Faísca Viral';
+    activeDrop = {
+      id: makeId('drop'),
+      kind,
+      label,
+      x: 22 + Math.floor(Math.random() * 56),
+      y: 26 + Math.floor(Math.random() * 40),
+      expiresAt: now + 13_000,
+    };
+  }
+
+  // Combo decay
+  let comboCount = state.comboCount ?? 0;
+  let comboUntil = state.comboUntil ?? 0;
+  if (comboUntil > 0 && now >= comboUntil) {
+    comboCount = 0;
+    comboUntil = 0;
+  }
+
+  // Contract streak progress
+  const contracts = (state.contracts ?? createInitialContracts()).map((c) => {
+    if (c.progress >= c.target) return c;
+    if (c.kind === 'cool_streak' && nextHeat < 65) {
+      return { ...c, progress: Math.min(c.target, c.progress + dt) };
+    }
+    if (c.kind === 'align_streak' && nextAlignment >= 85) {
+      return { ...c, progress: Math.min(c.target, c.progress + dt) };
+    }
+    return c;
+  });
 
   return {
     ...state,
@@ -673,6 +784,11 @@ export function stepGame(state: GameState, dtSeconds: number, now = Date.now()):
     autoPromptAcc,
     playTime: state.playTime + dt,
     runTime: state.runTime + dt,
+    comboCount,
+    comboUntil,
+    activeDrop,
+    nextDropAt,
+    contracts,
     architectAcc,
     activeEvent,
     nextEventAt,
@@ -779,8 +895,17 @@ export function resolveActiveEvent(state: GameState, choiceId: string, now = Dat
   };
 }
 
+function bumpContracts(contracts: Contract[], kind: ContractKind, amount = 1): Contract[] {
+  return contracts.map((c) =>
+    c.kind === kind && c.progress < c.target
+      ? { ...c, progress: Math.min(c.target, c.progress + amount) }
+      : c,
+  );
+}
+
 export function runManualPrompt(state: GameState, now = Date.now()): GameState {
   const metrics = computeDerivedMetrics(state, now);
+  const nextCombo = Math.min(25, (state.comboUntil > now ? state.comboCount : 0) + 1);
   return {
     ...state,
     money: state.money + metrics.promptGain,
@@ -788,16 +913,142 @@ export function runManualPrompt(state: GameState, now = Date.now()): GameState {
     runMoneyEarned: state.runMoneyEarned + metrics.promptGain,
     heat: Math.min(100, state.heat + 0.6),
     manualClicks: state.manualClicks + 1,
+    comboCount: nextCombo,
+    comboUntil: now + 6_000,
+    contracts: bumpContracts(state.contracts ?? [], 'manual_prompts', 1),
   };
 }
 
 export function collectManualData(state: GameState, now = Date.now()): GameState {
   const metrics = computeDerivedMetrics(state, now);
+  const nextCombo = Math.min(25, (state.comboUntil > now ? state.comboCount : 0) + 1);
   return {
     ...state,
     data: state.data + metrics.dataClickGain,
     totalDataEarned: state.totalDataEarned + metrics.dataClickGain,
     manualClicks: state.manualClicks + 1,
+    comboCount: nextCombo,
+    comboUntil: now + 6_000,
+    contracts: bumpContracts(state.contracts ?? [], 'manual_data', 1),
+  };
+}
+
+export function triggerComputePulse(state: GameState, now = Date.now()): GameState {
+  if ((state.pulseCooldownUntil ?? 0) > now) return state;
+  return {
+    ...state,
+    pulseUntil: now + 10_000,
+    pulseCooldownUntil: now + 45_000,
+    logs: pushLog(state, 'Pulso', 'Pulso de Compute ativo! 2x produção por 10s (+35% calor).', 'success', now),
+  };
+}
+
+export function collectScenarioDrop(state: GameState, now = Date.now()): {
+  state: GameState;
+  rewardText: string;
+} {
+  const drop = state.activeDrop;
+  if (!drop) return { state, rewardText: '' };
+
+  const metrics = computeDerivedMetrics(state, now);
+  let money = state.money;
+  let data = state.data;
+  let alignment = state.alignment;
+  let hypeMultiplier = state.hypeMultiplier;
+  let hypeUntil = state.hypeUntil;
+  let rewardText = '';
+
+  if (drop.kind === 'data_packet') {
+    const mGain = Math.max(25, Math.round(metrics.grossMoneyPerSec * 25 + metrics.promptGain * 12));
+    const dGain = Math.max(3, Number((metrics.dataPerSec * 20 + metrics.dataClickGain * 8).toFixed(1)));
+    money += mGain;
+    data += dGain;
+    rewardText = `+${formatMoney(mGain)} e +${formatData(dGain)}`;
+  } else if (drop.kind === 'bug_fix') {
+    const mGain = Math.max(30, Math.round(metrics.grossMoneyPerSec * 30 + metrics.promptGain * 10));
+    money += mGain;
+    alignment = Math.min(100, alignment + 8);
+    rewardText = `Bug corrigido! +${formatMoney(mGain)} e +8% Alinh.`;
+  } else {
+    hypeMultiplier = Math.max(hypeMultiplier, 1.6);
+    hypeUntil = Math.max(hypeUntil, now + 14_000);
+    rewardText = 'Faísca Viral! Hype 1.6x por 14s';
+  }
+
+  return {
+    state: {
+      ...state,
+      money,
+      totalMoneyEarned: state.totalMoneyEarned + Math.max(0, money - state.money),
+      runMoneyEarned: state.runMoneyEarned + Math.max(0, money - state.money),
+      data,
+      totalDataEarned: state.totalDataEarned + Math.max(0, data - state.data),
+      alignment,
+      hypeMultiplier,
+      hypeUntil,
+      activeDrop: null,
+      contracts: bumpContracts(state.contracts ?? [], 'catch_drops', 1),
+      logs: pushLog(state, drop.label, rewardText, 'success', now),
+    },
+    rewardText,
+  };
+}
+
+export function getContractReward(
+  contract: Contract,
+  metrics: DerivedMetrics,
+): { money: number; data: number; hypeSec: number } {
+  if (contract.rewardType === 'money') {
+    const money = Math.max(
+      40,
+      Math.round(metrics.grossMoneyPerSec * contract.rewardSeconds + metrics.promptGain * 15),
+    );
+    return { money, data: 0, hypeSec: 0 };
+  }
+  if (contract.rewardType === 'data') {
+    const data = Math.max(
+      5,
+      Number((metrics.dataPerSec * contract.rewardSeconds + metrics.dataClickGain * 12).toFixed(1)),
+    );
+    return { money: 0, data, hypeSec: 0 };
+  }
+  return { money: 0, data: 0, hypeSec: contract.rewardSeconds };
+}
+
+export function claimContract(state: GameState, contractId: string, now = Date.now()): GameState {
+  const list = state.contracts ?? [];
+  const ct = list.find((c) => c.id === contractId);
+  if (!ct || ct.progress < ct.target) return state;
+
+  const metrics = computeDerivedMetrics(state, now);
+  const rew = getContractReward(ct, metrics);
+  const otherKinds = list.filter((c) => c.id !== contractId).map((c) => c.kind);
+  const replacement = createContract([...otherKinds, ct.kind]);
+  const nextContracts = list.map((c) => (c.id === contractId ? replacement : c));
+
+  let hypeMultiplier = state.hypeMultiplier;
+  let hypeUntil = state.hypeUntil;
+  let msg = '';
+  if (rew.money > 0) msg = `Contrato concluído! +${formatMoney(rew.money)}`;
+  else if (rew.data > 0) msg = `Contrato concluído! +${formatData(rew.data)}`;
+  else {
+    hypeMultiplier = Math.max(hypeMultiplier, 1.8);
+    hypeUntil = Math.max(hypeUntil, now + rew.hypeSec * 1000);
+    msg = `Contrato concluído! Hype 1.8x por ${rew.hypeSec}s`;
+  }
+
+  return {
+    ...state,
+    money: state.money + rew.money,
+    totalMoneyEarned: state.totalMoneyEarned + rew.money,
+    runMoneyEarned: state.runMoneyEarned + rew.money,
+    data: state.data + rew.data,
+    totalDataEarned: state.totalDataEarned + rew.data,
+    hypeMultiplier,
+    hypeUntil,
+    contracts: nextContracts,
+    contractsCompleted: (state.contractsCompleted ?? 0) + 1,
+    logs: pushLog(state, 'Contrato', msg, 'success', now),
   };
 }
 
@@ -1036,22 +1287,36 @@ export function loadGameFromStorage(): { state: GameState; offline: OfflineRepor
       return { state: createInitialState(), offline: null };
     }
     const now = Date.now();
-    const elapsed = Math.max(0, (now - (parsed.lastSavedAt || now)) / 1000);
+    const hydrated: GameState = {
+      ...parsed,
+      comboCount: parsed.comboCount ?? 0,
+      comboUntil: parsed.comboUntil ?? 0,
+      pulseUntil: parsed.pulseUntil ?? 0,
+      pulseCooldownUntil: parsed.pulseCooldownUntil ?? 0,
+      activeDrop: parsed.activeDrop ?? null,
+      nextDropAt: parsed.nextDropAt ?? now + 15_000,
+      contracts:
+        Array.isArray(parsed.contracts) && parsed.contracts.length === 3
+          ? parsed.contracts
+          : createInitialContracts(),
+      contractsCompleted: parsed.contractsCompleted ?? 0,
+    };
+    const elapsed = Math.max(0, (now - (hydrated.lastSavedAt || now)) / 1000);
     if (elapsed < 15) {
-      return { state: { ...parsed, lastTickAt: now }, offline: null };
+      return { state: { ...hydrated, lastTickAt: now }, offline: null };
     }
     const capped = Math.min(elapsed, 8 * 3600);
-    const metrics = computeDerivedMetrics(parsed, now);
+    const metrics = computeDerivedMetrics(hydrated, now);
     const moneyEarned = Math.max(0, metrics.netMoneyPerSec * capped * 0.5);
     const dataEarned = Math.max(0, metrics.dataPerSec * capped * 0.5);
     return {
       state: {
-        ...parsed,
-        money: parsed.money + moneyEarned,
-        totalMoneyEarned: parsed.totalMoneyEarned + moneyEarned,
-        runMoneyEarned: parsed.runMoneyEarned + moneyEarned,
-        data: parsed.data + dataEarned,
-        totalDataEarned: parsed.totalDataEarned + dataEarned,
+        ...hydrated,
+        money: hydrated.money + moneyEarned,
+        totalMoneyEarned: hydrated.totalMoneyEarned + moneyEarned,
+        runMoneyEarned: hydrated.runMoneyEarned + moneyEarned,
+        data: hydrated.data + dataEarned,
+        totalDataEarned: hydrated.totalDataEarned + dataEarned,
         lastTickAt: now,
         lastSavedAt: now,
       },

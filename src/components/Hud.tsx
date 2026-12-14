@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Activity,
+  Award,
   Bot,
   Building2,
   ChevronDown,
@@ -33,6 +34,7 @@ export type DrawerTab =
   | 'hardware'
   | 'ais'
   | 'research'
+  | 'contracts'
   | 'locations'
   | 'logs';
 
@@ -47,6 +49,7 @@ interface HudProps {
   onStabilizeAlign: () => void;
   onResolveEvent: (choiceId: string) => void;
   onToggleOverdrive: () => void;
+  onTriggerPulse: () => void;
 }
 
 interface NextGoal {
@@ -131,6 +134,7 @@ export const Hud: React.FC<HudProps> = ({
   onStabilizeAlign,
   onResolveEvent,
   onToggleOverdrive,
+  onTriggerPulse,
 }) => {
   const [guideOpen, setGuideOpen] = useState(true);
   const loc = LOCATIONS[state.location];
@@ -139,6 +143,12 @@ export const Hud: React.FC<HudProps> = ({
     hasFeature(state, 'neural') || state.singularities > 0 || state.quantumCores > 0;
   const overdriveUnlocked = state.neuralNodes.includes('nn_overdrive_mode');
   const latestLog = state.logs[0];
+  const readyContracts = (state.contracts ?? []).filter((c) => c.progress >= c.target).length;
+  const pulseSec = Math.max(0, Math.ceil(((state.pulseUntil ?? 0) - state.lastTickAt) / 1000));
+  const pulseCdSec = Math.max(
+    0,
+    Math.ceil(((state.pulseCooldownUntil ?? 0) - state.lastTickAt) / 1000),
+  );
 
   // Dock notification counters
   const hasAffordableAI = AI_TYPE_ORDER.some((id) => {
@@ -326,6 +336,20 @@ export const Hud: React.FC<HudProps> = ({
         </div>
 
         <div className="hud-top-actions">
+          <button
+            type="button"
+            className={`btn btn-sm ${metrics.pulseActive ? 'btn-cyan' : pulseCdSec === 0 ? 'btn-primary' : 'btn-ghost'}`}
+            disabled={pulseCdSec > 0 && !metrics.pulseActive}
+            onClick={onTriggerPulse}
+            title="Pulso de Compute: 2x produção global por 10s (+35% calor, recarga de 45s)"
+          >
+            <Zap size={14} />
+            {metrics.pulseActive
+              ? `Pulso 2x (${pulseSec}s)`
+              : pulseCdSec > 0
+                ? `Pulso (${pulseCdSec}s)`
+                : 'Pulso 2x'}
+          </button>
           {overdriveUnlocked && (
             <button
               type="button"
@@ -482,6 +506,16 @@ export const Hud: React.FC<HudProps> = ({
           {hasAffordableResearch && <span className="dock-dot cyan" />}
           {researchUnlocked ? <FlaskConical size={18} /> : <Lock size={18} />}
           <span>Pesquisa</span>
+        </button>
+        <button
+          type="button"
+          className={`dock-btn ${activeDrawer === 'contracts' ? 'active' : ''}`}
+          onClick={() => onToggleDrawer('contracts')}
+          title="Contratos ativos com recompensas imediatas"
+        >
+          {readyContracts > 0 && <span className="dock-badge emerald">{readyContracts}</span>}
+          <Award size={18} />
+          <span>Contratos</span>
         </button>
         <button
           type="button"

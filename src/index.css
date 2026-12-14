@@ -1440,3 +1440,103 @@ body,
     width: 240px;
   }
 }
+
+/* Active Gameplay: Combo, Scenario Drops, Compute Pulse */
+.scene-pulse-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 110px rgba(34, 211, 238, 0.35);
+}
+
+.scene-combo-badge {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(2, 132, 199, 0.85);
+  border: 1px solid var(--cyan);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  pointer-events: none;
+  box-shadow: 0 0 14px rgba(34, 211, 238, 0.55);
+}
+
+.scene-drop {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 12;
+  padding: 7px 11px;
+  border-radius: 12px;
+  border: 2px solid var(--amber);
+  background: rgba(15, 23, 42, 0.92);
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  box-shadow: 0 0 22px rgba(251, 191, 36, 0.65);
+  animation: dropBob 1.2s ease-in-out infinite;
+}
+
+.scene-drop.kind-bug_fix {
+  border-color: var(--danger);
+  box-shadow: 0 0 22px rgba(239, 68, 68, 0.65);
+}
+
+.scene-drop.kind-viral_spark {
+  border-color: #f472b6;
+  box-shadow: 0 0 22px rgba(244, 114, 182, 0.65);
+}
+
+.scene-drop-title {
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.scene-drop-timer {
+  font-size: 10px;
+  color: var(--amber);
+}
+
+.scene-drop-toast {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 14;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(6, 78, 59, 0.92);
+  border: 1px solid var(--emerald);
+  color: #a7f3d0;
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+  white-space: nowrap;
+  animation: floatUp 1.3s ease-out forwards;
+}
+
+@keyframes dropBob {
+  0%, 100% { transform: translate(-50%, -50%) scale(1); }
+  50% { transform: translate(-50%, -58%) scale(1.06); }
+}
+
+.dock-badge.emerald {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--emerald);
+  color: #022c22;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
