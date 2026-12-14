@@ -165,63 +165,67 @@ export const GameScene: React.FC<GameSceneProps> = ({
             </span>
           ))}
         </button>
-
-        {/* Owned compute hardware row (clickable to open Hardware drawer) */}
-        {ownedComputeHw.length > 0 && (
-          <div className="scene-hw-row">
-            {ownedComputeHw.map((hw) => (
-              <button
-                key={hw.id}
-                type="button"
-                className="scene-hw-chip"
-                onClick={onOpenHardware}
-                title={`${hw.name} x${state.hardware[hw.id]} — Clique para gerenciar Hardware`}
-              >
-                <PixelSprite src={HARDWARE_SPRITES[hw.id] ?? ''} alt={hw.name} size={36} />
-                <span className="scene-hw-count">x{state.hardware[hw.id]}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Unlocked AIs floor row */}
-        {unlockedAIs.length > 0 && (
-          <div className="scene-ai-row">
-            {unlockedAIs.map((id) => {
-              const ai = state.ais[id];
-              const def = AI_TYPES[id];
-              const isHall = ai.hallucinatingUntil > state.lastTickAt;
-              const isReboot = ai.rebootingUntil > state.lastTickAt;
-              const isHacked = (ai.hackedUntil ?? 0) > state.lastTickAt;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  className={`scene-ai-unit ${!ai.enabled ? 'is-off' : ''} ${isHall ? 'is-hall' : ''}`}
-                  onClick={() => onSelectAI(id)}
-                  title={`${def.name} (Nv.${ai.level}) — Clique para abrir árvore de habilidades`}
-                >
-                  {isHall && <span className="scene-ai-status danger">⚠ ALUCINANDO</span>}
-                  {!isHall && isReboot && <span className="scene-ai-status warn">↻ REINICIANDO</span>}
-                  {!isHall && !isReboot && isHacked && (
-                    <span className="scene-ai-status danger">🔓 -20% HACKEADA</span>
-                  )}
-                  {!isHall && !isReboot && !isHacked && !ai.enabled && (
-                    <span className="scene-ai-status muted">⏸ PAUSADA</span>
-                  )}
-                  {!isHall && !isReboot && !isHacked && ai.enabled && ai.overclocked && (
-                    <span className="scene-ai-status amber">⚡ OC</span>
-                  )}
-                  <PixelSprite src={AI_SPRITES[id]} alt={def.name} size={48} />
-                  <span className="scene-ai-tag" style={{ borderColor: def.accent }}>
-                    {def.codename} Nv.{ai.level}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
       </div>
+
+      {/* Dedicated bottom-center bar for active AIs & Hardware (outside the room!) */}
+      {(unlockedAIs.length > 0 || ownedComputeHw.length > 0) && (
+        <div className="active-fleet-bar" aria-label="IAs e Hardware ativos">
+          {unlockedAIs.length > 0 && (
+            <div className="fleet-group">
+              <span className="fleet-label">IAs</span>
+              {unlockedAIs.map((id) => {
+                const ai = state.ais[id];
+                const def = AI_TYPES[id];
+                const isHall = ai.hallucinatingUntil > state.lastTickAt;
+                const isReboot = ai.rebootingUntil > state.lastTickAt;
+                const isHacked = (ai.hackedUntil ?? 0) > state.lastTickAt;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`fleet-chip ${!ai.enabled ? 'is-off' : ''} ${isHall || isHacked ? 'is-alert' : ''}`}
+                    style={{ borderColor: isHall || isHacked ? undefined : def.accent }}
+                    onClick={() => onSelectAI(id)}
+                    title={`${def.name} (Nv.${ai.level}) — Clique para abrir árvore de habilidades`}
+                  >
+                    <PixelSprite src={AI_SPRITES[id]} alt={def.name} size={22} />
+                    <span className="fleet-chip-name">{def.codename}</span>
+                    <span className="fleet-chip-lvl mono">Nv.{ai.level}</span>
+                    {isHall && <span className="fleet-flag danger">⚠</span>}
+                    {!isHall && isReboot && <span className="fleet-flag warn">↻</span>}
+                    {!isHall && !isReboot && isHacked && <span className="fleet-flag danger">-20%</span>}
+                    {!isHall && !isReboot && !isHacked && ai.enabled && ai.overclocked && (
+                      <span className="fleet-flag amber">⚡</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {unlockedAIs.length > 0 && ownedComputeHw.length > 0 && (
+            <span className="fleet-divider" />
+          )}
+
+          {ownedComputeHw.length > 0 && (
+            <div className="fleet-group">
+              <span className="fleet-label">HW</span>
+              {ownedComputeHw.map((hw) => (
+                <button
+                  key={hw.id}
+                  type="button"
+                  className="fleet-chip fleet-hw"
+                  onClick={onOpenHardware}
+                  title={`${hw.name} x${state.hardware[hw.id]} — Clique para gerenciar Hardware`}
+                >
+                  <PixelSprite src={HARDWARE_SPRITES[hw.id] ?? ''} alt={hw.name} size={20} />
+                  <span className="fleet-chip-lvl mono">x{state.hardware[hw.id]}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

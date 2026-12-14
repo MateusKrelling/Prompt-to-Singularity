@@ -1697,3 +1697,108 @@ body,
   color: var(--muted);
   font-size: 11px;
 }
+
+/* Dedicated Active Fleet Bar (AIs & Hardware outside the room) */
+.active-fleet-bar {
+  position: fixed;
+  bottom: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  max-width: min(760px, 72vw);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 5px 10px;
+  border-radius: 12px;
+  background: rgba(7, 11, 22, 0.86);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(8px);
+}
+
+.fleet-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.fleet-label {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  text-transform: uppercase;
+  margin-right: 2px;
+}
+
+.fleet-divider {
+  width: 1px;
+  height: 20px;
+  background: rgba(148, 163, 184, 0.25);
+}
+
+.fleet-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: var(--text);
+  font-size: 11px;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.fleet-chip:hover {
+  transform: translateY(-2px);
+  background: rgba(30, 41, 59, 0.95);
+}
+
+.fleet-chip.is-off {
+  opacity: 0.45;
+  filter: grayscale(0.7);
+}
+
+.fleet-chip.is-alert {
+  border-color: var(--danger);
+  background: rgba(127, 29, 29, 0.5);
+}
+
+.fleet-chip-name {
+  font-weight: 600;
+}
+
+.fleet-chip-lvl {
+  font-size: 10px;
+  color: var(--cyan);
+}
+
+.fleet-flag {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 999px;
+}
+
+.fleet-flag.danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+.fleet-flag.warn {
+  background: var(--amber);
+  color: #1e1b18;
+}
+
+.fleet-flag.amber {
+  color: var(--amber);
+}
+
+.hud-actions {
+  bottom: 104px;
+}
