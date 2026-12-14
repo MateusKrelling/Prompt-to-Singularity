@@ -7,7 +7,7 @@ export function assetGif(id: string): string {
 }
 
 export function assetPng(id: string): string {
-  return `${ASSET_BASE}/${id}/${id}.png?v=9`;
+  return `${ASSET_BASE}/${id}/${id}.png?v=10`;
 }
 
 export const RESOURCE_SPRITES = {

@@ -36,8 +36,10 @@ const SCENE_SPECS: Record<LocationId, SceneSpec> = {
     oy: 178,
     s: 2.3,
     desks: [
-      { gx: 22, gy: 42, w: 22, dual: true, color: '#38bdf8', chairX: 29, chairY: 56 },
-      { gx: 46, gy: 42, w: 22, dual: true, color: '#34d399', chairX: 53, chairY: 56 },
+      // Chair 0 = Player (Founder), Chairs 1..2 = Hired Staff
+      { gx: 22, gy: 34, w: 22, dual: true, color: '#38bdf8', chairX: 29, chairY: 48 },
+      { gx: 46, gy: 34, w: 22, dual: true, color: '#34d399', chairX: 53, chairY: 48 },
+      { gx: 22, gy: 66, w: 22, dual: true, color: '#a78bfa', chairX: 29, chairY: 80 },
     ],
   },
   startup: {
@@ -45,6 +47,7 @@ const SCENE_SPECS: Record<LocationId, SceneSpec> = {
     oy: 176,
     s: 2.3,
     desks: [
+      // Chair 0 = Player (Founder), Chairs 1..3 = Hired Staff
       { gx: 44, gy: 18, w: 24, dual: true, color: '#f472b6', chairX: 52, chairY: 32 },
       { gx: 76, gy: 18, w: 24, dual: true, color: '#38bdf8', chairX: 84, chairY: 32 },
       { gx: 44, gy: 58, w: 24, dual: true, color: '#34d399', chairX: 52, chairY: 72 },
@@ -56,6 +59,7 @@ const SCENE_SPECS: Record<LocationId, SceneSpec> = {
     oy: 148,
     s: 2.18,
     desks: [
+      // Chair 0 = Player (Founder), Chairs 1..8 = Hired Staff
       { gx: 18, gy: 10, w: 22, dual: true, color: '#38bdf8', chairX: 26, chairY: 22 },
       { gx: 48, gy: 10, w: 22, dual: true, color: '#34d399', chairX: 56, chairY: 22 },
       { gx: 78, gy: 10, w: 22, dual: true, color: '#fbbf24', chairX: 86, chairY: 22 },
@@ -71,6 +75,42 @@ const SCENE_SPECS: Record<LocationId, SceneSpec> = {
 
 function iso(gx: number, gy: number, gz: number, ox: number, oy: number, s: number): [number, number] {
   return [ox + (gx - gy) * s * 1.15, oy + (gx + gy) * s * 0.58 - gz * s * 0.92];
+}
+
+function ptsStr(pts: [number, number][]): string {
+  return pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+}
+
+interface IsoBoxFaces {
+  left: string;
+  right: string;
+  top: string;
+}
+
+/** Exact same 3D isometric box faces as gdtBox in gdt.js */
+function isoBoxFaces(
+  ox: number,
+  oy: number,
+  s: number,
+  gx: number,
+  gy: number,
+  gz: number,
+  w: number,
+  d: number,
+  h: number,
+): IsoBoxFaces {
+  const p010 = iso(gx, gy + d, gz, ox, oy, s);
+  const p100 = iso(gx + w, gy, gz, ox, oy, s);
+  const p110 = iso(gx + w, gy + d, gz, ox, oy, s);
+  const p001 = iso(gx, gy, gz + h, ox, oy, s);
+  const p101 = iso(gx + w, gy, gz + h, ox, oy, s);
+  const p011 = iso(gx, gy + d, gz + h, ox, oy, s);
+  const p111 = iso(gx + w, gy + d, gz + h, ox, oy, s);
+  return {
+    left: ptsStr([p010, p110, p111, p011]),
+    right: ptsStr([p100, p110, p111, p101]),
+    top: ptsStr([p001, p101, p111, p011]),
+  };
 }
 
 export const SceneMonitorsOverlay: React.FC<SceneMonitorsOverlayProps> = ({ location, staff }) => {
@@ -109,7 +149,7 @@ export const SceneMonitorsOverlay: React.FC<SceneMonitorsOverlayProps> = ({ loca
 
         list.push({
           key: `${di}-${mi}`,
-          poly: `${p0[0]},${p0[1]} ${p1[0]},${p1[1]} ${p2[0]},${p2[1]} ${p3[0]},${p3[1]}`,
+          poly: ptsStr([p0, p1, p2, p3]),
           lines,
           glow: d.color,
         });
@@ -119,29 +159,38 @@ export const SceneMonitorsOverlay: React.FC<SceneMonitorsOverlayProps> = ({ loca
     return list;
   }, [spec]);
 
-  // Dynamically seat ONLY hired employees in the available office chairs!
-  const seatedEmployees = useMemo(() => {
+  // Chair #0 = Player (Founder, always present in offices); Chairs #1..N = Hired Staff!
+  // Rendered with the EXACT same 3D isometric gdtWorker geometry as before!
+  const seatedWorkers = useMemo(() => {
     const chairs = spec.desks.filter((d) => d.chairX !== undefined && d.chairY !== undefined);
-    return staff.slice(0, chairs.length).map((member, idx) => {
+    if (chairs.length === 0) return [];
+
+    const occupants: { id: string; shirt: string; hair: string; skin: string }[] = [
+      { id: 'founder', shirt: '#2563eb', hair: '#c2410c', skin: '#e8b896' },
+      ...staff.slice(0, chairs.length - 1).map((m) => {
+        const def = STAFF_DEFS[m.roleId];
+        return { id: m.id, shirt: def.shirtColor, hair: def.hairColor, skin: '#e8b896' };
+      }),
+    ];
+
+    return occupants.map((occ, idx) => {
       const ch = chairs[idx];
-      const def = STAFF_DEFS[member.roleId];
-      const cx = ch.chairX!;
-      const cy = ch.chairY!;
-      const head = iso(cx + 3.4, cy + 3.2, 16.8, spec.ox, spec.oy, spec.s);
-      const torsoTop = iso(cx + 3.4, cy + 3.2, 13.5, spec.ox, spec.oy, spec.s);
-      const torsoBot = iso(cx + 3.4, cy + 3.2, 7.2, spec.ox, spec.oy, spec.s);
+      const gx = ch.chairX!;
+      const gy = ch.chairY!;
+      const chair = isoBoxFaces(spec.ox, spec.oy, spec.s, gx, gy, 0, 6.5, 6.5, 4.5);
+      const legs = isoBoxFaces(spec.ox, spec.oy, spec.s, gx + 1, gy + 1, 4.5, 4.5, 4.5, 3);
+      const torso = isoBoxFaces(spec.ox, spec.oy, spec.s, gx + 1, gy + 1, 7.5, 4.8, 4.5, 6.2);
+      const head = iso(gx + 3.4, gy + 3.2, 16.8, spec.ox, spec.oy, spec.s);
+      const r = spec.s * 3.1;
       return {
-        id: member.id,
-        name: member.name,
-        shirt: def.shirtColor,
-        hair: def.hairColor,
+        ...occ,
+        chair,
+        legs,
+        torso,
         headX: head[0],
         headY: head[1],
-        torsoTopX: torsoTop[0],
-        torsoTopY: torsoTop[1],
-        torsoBotY: torsoBot[1],
-        r: spec.s * 3.1,
-        delay: `${(idx * 0.25) % 1.5}s`,
+        r,
+        delay: `${(idx * 0.28) % 1.4}s`,
       };
     });
   }, [spec, staff]);
@@ -173,38 +222,32 @@ export const SceneMonitorsOverlay: React.FC<SceneMonitorsOverlayProps> = ({ loca
         </g>
       ))}
 
-      {/* Hired employees seated dynamically in the office chairs */}
-      {seatedEmployees.map((emp) => (
-        <g
-          key={emp.id}
-          className="seated-employee"
-          style={{ animationDelay: emp.delay }}
-        >
-          {/* Torso */}
-          <rect
-            x={emp.torsoTopX - emp.r * 1.15}
-            y={emp.torsoTopY}
-            width={emp.r * 2.3}
-            height={Math.max(10, emp.torsoBotY - emp.torsoTopY + 4)}
-            rx={3}
-            fill={emp.shirt}
-            stroke="#070b14"
-            strokeWidth="1.2"
-          />
-          {/* Head */}
-          <circle
-            cx={emp.headX}
-            cy={emp.headY}
-            r={emp.r}
-            fill="#e8b896"
-            stroke="#070b14"
-            strokeWidth="1.2"
-          />
-          {/* Hair cap */}
-          <path
-            d={`M ${emp.headX - emp.r * 0.95} ${emp.headY - emp.r * 0.15} A ${emp.r} ${emp.r} 0 0 1 ${emp.headX + emp.r * 0.95} ${emp.headY - emp.r * 0.15} Z`}
-            fill={emp.hair}
-          />
+      {/* Exact 3D isometric gdtWorker characters: Player in Chair #0 + Hired Staff in Chairs #1..N */}
+      {seatedWorkers.map((w) => (
+        <g key={w.id}>
+          {/* Chair base */}
+          <polygon points={w.chair.left} fill="#1e293b" stroke="#070b14" strokeWidth="1.1" strokeLinejoin="round" />
+          <polygon points={w.chair.right} fill="#0f172a" stroke="#070b14" strokeWidth="1.1" strokeLinejoin="round" />
+          <polygon points={w.chair.top} fill="#334155" stroke="#070b14" strokeWidth="1.1" strokeLinejoin="round" />
+
+          {/* Legs */}
+          <polygon points={w.legs.left} fill="#1e293b" stroke="#070b14" strokeWidth="1" strokeLinejoin="round" />
+          <polygon points={w.legs.right} fill="#0f172a" stroke="#070b14" strokeWidth="1" strokeLinejoin="round" />
+          <polygon points={w.legs.top} fill="#1e293b" stroke="#070b14" strokeWidth="1" strokeLinejoin="round" />
+
+          {/* 3D Isometric Torso */}
+          <polygon points={w.torso.left} fill={w.shirt} stroke="#070b14" strokeWidth="1.1" strokeLinejoin="round" />
+          <polygon points={w.torso.right} fill="#0f172a" stroke="#070b14" strokeWidth="1.1" strokeLinejoin="round" />
+          <polygon points={w.torso.top} fill={w.shirt} stroke="#070b14" strokeWidth="1.1" strokeLinejoin="round" />
+
+          {/* Head + Hair (subtle typing bob) */}
+          <g className="seated-employee" style={{ animationDelay: w.delay }}>
+            <circle cx={w.headX} cy={w.headY} r={w.r} fill={w.skin} stroke="#070b14" strokeWidth="1.1" />
+            <path
+              d={`M ${w.headX - w.r * 0.94} ${w.headY - w.r * 0.2} A ${w.r * 0.96} ${w.r * 0.96} 0 0 1 ${w.headX + w.r * 0.94} ${w.headY - w.r * 0.2} Z`}
+              fill={w.hair}
+            />
+          </g>
         </g>
       ))}
 
