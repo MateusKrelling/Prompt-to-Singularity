@@ -21,6 +21,7 @@ import type {
   DerivedMetrics,
   FeatureId,
   GameState,
+  HackerAttack,
   HardwareDef,
   LocationId,
   LogEntry,
@@ -155,6 +156,46 @@ function createInitialContracts(): Contract[] {
   return [c1, c2, c3];
 }
 
+export const HACKER_COMMAND_POOL = [
+  'kill -9',
+  'flush dns',
+  'patch ssl',
+  'block ip',
+  'lock port',
+  'purge tmp',
+  'ban root',
+  'sync fw',
+  'drop sql',
+  'scan mem',
+  'reset ssh',
+  'wipe log',
+  'auth key',
+  'close 443',
+  'shield on',
+  'trace mac',
+];
+
+export function createHackerAttack(state: GameState, now = Date.now()): HackerAttack {
+  const totalCommands = 10 + Math.floor(Math.random() * 6); // 10..15
+  const commands: string[] = [];
+  for (let i = 0; i < totalCommands; i++) {
+    let pick = HACKER_COMMAND_POOL[Math.floor(Math.random() * HACKER_COMMAND_POOL.length)];
+    if (i > 0 && pick === commands[i - 1]) {
+      pick = HACKER_COMMAND_POOL[(HACKER_COMMAND_POOL.indexOf(pick) + 1) % HACKER_COMMAND_POOL.length];
+    }
+    commands.push(pick);
+  }
+  const guardianActive = Boolean(state.ais.guardian?.unlocked && state.ais.guardian.enabled);
+  const timeLimitMs = guardianActive ? 37_000 : 32_000;
+  return {
+    id: makeId('hack'),
+    totalCommands,
+    commands,
+    startedAt: now,
+    expiresAt: now + timeLimitMs,
+  };
+}
+
 export function createInitialState(
   preserves?: Partial<Pick<GameState, 'quantumCores' | 'totalQuantumCoresEarned' | 'singularities' | 'neuralNodes'>>,
 ): GameState {
@@ -202,6 +243,8 @@ export function createInitialState(
     nextDropAt: now + 15_000,
     contracts: createInitialContracts(),
     contractsCompleted: 0,
+    activeHackerAttack: null,
+    nextHackerAttackAt: now + 120_000,
 
     quantumCores: preserves?.quantumCores ?? 0,
     totalQuantumCoresEarned: preserves?.totalQuantumCoresEarned ?? 0,
@@ -473,7 +516,8 @@ export function computeDerivedMetrics(state: GameState, now = Date.now()): Deriv
 
     const lvlScale = Math.pow(1.2, ai.level - 1);
     const ocMult = ai.overclocked ? 1.5 : 1;
-    const eff = computeEfficiency * heatEfficiency * sk.perAIOutput[id] * lvlScale * ocMult;
+    const hackMult = (ai.hackedUntil ?? 0) > now ? 0.8 : 1;
+    const eff = computeEfficiency * heatEfficiency * sk.perAIOutput[id] * lvlScale * ocMult * hackMult;
 
     const m = def.baseMoneyRate * eff * globalMultiplier * hypeMult * moneyResMult;
     const d = def.baseDataRate * eff * globalMultiplier * dataMult;
@@ -768,7 +812,24 @@ export function stepGame(state: GameState, dtSeconds: number, now = Date.now()):
     return c;
   });
 
-  return {
+  // Hacker Attack minigame trigger (after at least 1 AI is unlocked)
+  let activeHackerAttack = state.activeHackerAttack ?? null;
+  let nextHackerAttackAt = state.nextHackerAttackAt ?? now + 120_000;
+  const hasAnyAI = AI_TYPE_ORDER.some((id) => nextAIs[id]?.unlocked);
+
+  if (!activeHackerAttack && !activeEvent && hasAnyAI && now >= nextHackerAttackAt) {
+    nextHackerAttackAt = now + 150_000 + Math.random() * 90_000;
+    activeHackerAttack = createHackerAttack(state, now);
+    logs = pushLog(
+      { ...state, logs },
+      'Segurança',
+      'ALERTA! Ataque Hacker em andamento! Contenha a invasão no terminal!',
+      'error',
+      now,
+    );
+  }
+
+  let nextState: GameState = {
     ...state,
     money: nextMoney,
     totalMoneyEarned: state.totalMoneyEarned + earnedMoney + autoMoney,
@@ -789,6 +850,8 @@ export function stepGame(state: GameState, dtSeconds: number, now = Date.now()):
     activeDrop,
     nextDropAt,
     contracts,
+    activeHackerAttack,
+    nextHackerAttackAt,
     architectAcc,
     activeEvent,
     nextEventAt,
@@ -797,6 +860,12 @@ export function stepGame(state: GameState, dtSeconds: number, now = Date.now()):
     logs,
     lastTickAt: now,
   };
+
+  if (nextState.activeHackerAttack && now >= nextState.activeHackerAttack.expiresAt) {
+    nextState = resolveHackerAttack(nextState, false, now);
+  }
+
+  return nextState;
 }
 
 function generateEvent(state: GameState, money: number, now: number): ActiveEvent {
@@ -1269,6 +1338,78 @@ export function triggerSingularity(state: GameState, now = Date.now()): GameStat
   return fresh;
 }
 
+export function resolveHackerAttack(
+  state: GameState,
+  success: boolean,
+  now = Date.now(),
+): GameState {
+  if (!state.activeHackerAttack) return state;
+  const metrics = computeDerivedMetrics(state, now);
+
+  if (success) {
+    const rewardMoney = Math.max(
+      50,
+      Math.round(metrics.grossMoneyPerSec * 20 + metrics.promptGain * 10),
+    );
+    return {
+      ...state,
+      money: state.money + rewardMoney,
+      totalMoneyEarned: state.totalMoneyEarned + rewardMoney,
+      runMoneyEarned: state.runMoneyEarned + rewardMoney,
+      alignment: Math.min(100, state.alignment + 5),
+      activeHackerAttack: null,
+      logs: pushLog(
+        state,
+        'Segurança',
+        `Ataque Hacker neutralizado! +${formatMoney(rewardMoney)} e +5% Alinhamento.`,
+        'success',
+        now,
+      ),
+    };
+  }
+
+  // Failure penalties: +30% heat, -25% alignment, 1..3 random AIs -20% output for 2m (1m30s with Guardian)
+  const nextHeat = Math.min(100, state.heat + 30);
+  const nextAlign = Math.max(metrics.minAlign, state.alignment - 25);
+  const guardianActive = Boolean(state.ais.guardian?.unlocked && state.ais.guardian.enabled);
+  const durationMs = guardianActive ? 90_000 : 120_000;
+  const durationLabel = guardianActive ? '1m30s (IA Guardiã)' : '2m';
+
+  const unlockedIds = AI_TYPE_ORDER.filter((id) => state.ais[id]?.unlocked);
+  const shuffled = [...unlockedIds].sort(() => Math.random() - 0.5);
+  const targetCount = Math.min(unlockedIds.length, 1 + Math.floor(Math.random() * 3));
+  const picked = shuffled.slice(0, targetCount);
+
+  const nextAIs = { ...state.ais };
+  for (const id of picked) {
+    nextAIs[id] = {
+      ...nextAIs[id],
+      hackedUntil: Math.max(nextAIs[id].hackedUntil ?? 0, now + durationMs),
+    };
+  }
+
+  const names = picked.map((id) => AI_TYPES[id].codename).join(', ');
+  const detail =
+    picked.length > 0
+      ? ` IAs afetadas (-20% por ${durationLabel}): ${names}.`
+      : '';
+
+  return {
+    ...state,
+    heat: nextHeat,
+    alignment: nextAlign,
+    ais: nextAIs,
+    activeHackerAttack: null,
+    logs: pushLog(
+      state,
+      'Segurança',
+      `Invasão concluída! +30°C Calor, -25% Alinhamento.${detail}`,
+      'error',
+      now,
+    ),
+  };
+}
+
 export function saveGameToStorage(state: GameState): void {
   try {
     const payload = { ...state, lastSavedAt: Date.now() };
@@ -1300,6 +1441,8 @@ export function loadGameFromStorage(): { state: GameState; offline: OfflineRepor
           ? parsed.contracts
           : createInitialContracts(),
       contractsCompleted: parsed.contractsCompleted ?? 0,
+      activeHackerAttack: parsed.activeHackerAttack ?? null,
+      nextHackerAttackAt: parsed.nextHackerAttackAt ?? now + 120_000,
     };
     const elapsed = Math.max(0, (now - (hydrated.lastSavedAt || now)) / 1000);
     if (elapsed < 15) {

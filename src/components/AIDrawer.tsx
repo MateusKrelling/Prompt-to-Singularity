@@ -67,8 +67,10 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
   const canUnlock = !ai.unlocked && locOk && resOk && hasUnlockMoney && hasUnlockData;
   const isHall = ai.hallucinatingUntil > state.lastTickAt;
   const isRebooting = ai.rebootingUntil > state.lastTickAt;
+  const isHacked = (ai.hackedUntil ?? 0) > state.lastTickAt;
   const hallSec = Math.max(0, Math.ceil((ai.hallucinatingUntil - state.lastTickAt) / 1000));
   const rebootSec = Math.max(0, Math.ceil((ai.rebootingUntil - state.lastTickAt) / 1000));
+  const hackedSec = Math.max(0, Math.ceil(((ai.hackedUntil ?? 0) - state.lastTickAt) / 1000));
   const overclockUnlocked = hasFeature(state, 'overclock');
 
   const activeSkill =
@@ -205,6 +207,16 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                 <div className="status-banner warn">
                   <RefreshCw size={15} />
                   <span>Reiniciando pesos neurais... volta online em {rebootSec}s.</span>
+                </div>
+              )}
+
+              {isHacked && (
+                <div className="status-banner danger">
+                  <AlertTriangle size={15} />
+                  <span>
+                    <strong>Hackeada (-20% rendimento):</strong> penalidade de invasão ativa por mais{' '}
+                    <span className="mono">{hackedSec}s</span>.
+                  </span>
                 </div>
               )}
 

@@ -192,6 +192,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
               const def = AI_TYPES[id];
               const isHall = ai.hallucinatingUntil > state.lastTickAt;
               const isReboot = ai.rebootingUntil > state.lastTickAt;
+              const isHacked = (ai.hackedUntil ?? 0) > state.lastTickAt;
               return (
                 <button
                   key={id}
@@ -202,10 +203,13 @@ export const GameScene: React.FC<GameSceneProps> = ({
                 >
                   {isHall && <span className="scene-ai-status danger">⚠ ALUCINANDO</span>}
                   {!isHall && isReboot && <span className="scene-ai-status warn">↻ REINICIANDO</span>}
-                  {!isHall && !isReboot && !ai.enabled && (
+                  {!isHall && !isReboot && isHacked && (
+                    <span className="scene-ai-status danger">🔓 -20% HACKEADA</span>
+                  )}
+                  {!isHall && !isReboot && !isHacked && !ai.enabled && (
                     <span className="scene-ai-status muted">⏸ PAUSADA</span>
                   )}
-                  {!isHall && !isReboot && ai.enabled && ai.overclocked && (
+                  {!isHall && !isReboot && !isHacked && ai.enabled && ai.overclocked && (
                     <span className="scene-ai-status amber">⚡ OC</span>
                   )}
                   <PixelSprite src={AI_SPRITES[id]} alt={def.name} size={48} />

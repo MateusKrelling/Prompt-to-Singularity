@@ -93,6 +93,7 @@ export interface AIState {
   overclocked: boolean;
   hallucinatingUntil: number;
   rebootingUntil: number;
+  hackedUntil?: number;
   totalGenerated: number;
 }
 
@@ -187,6 +188,14 @@ export interface Contract {
   rewardSeconds: number; // scales with current production
 }
 
+export interface HackerAttack {
+  id: string;
+  totalCommands: number; // 10..15
+  commands: string[];
+  startedAt: number;
+  expiresAt: number;
+}
+
 export interface GameState {
   version: number;
   money: number;
@@ -218,6 +227,8 @@ export interface GameState {
   nextDropAt: number;
   contracts: Contract[];
   contractsCompleted: number;
+  activeHackerAttack: HackerAttack | null;
+  nextHackerAttackAt: number;
 
   quantumCores: number;
   totalQuantumCoresEarned: number;

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AIDrawer } from './components/AIDrawer';
 import { ContractsDrawer } from './components/ContractsDrawer';
 import { GameScene } from './components/GameScene';
+import { HackerAttackModal } from './components/HackerAttackModal';
 import { HardwareDrawer } from './components/HardwareDrawer';
 import { Hud, type DrawerTab } from './components/Hud';
 import { LocationsDrawer } from './components/LocationsDrawer';
@@ -25,6 +26,7 @@ import {
   loadGameFromStorage,
   rebootAI,
   resolveActiveEvent,
+  resolveHackerAttack,
   runManualPrompt,
   SAVE_KEY,
   saveGameToStorage,
@@ -221,6 +223,17 @@ export function App() {
 
       {offlineReport && (
         <OfflineModal report={offlineReport} onClose={() => setOfflineReport(null)} />
+      )}
+
+      {state.activeHackerAttack && (
+        <HackerAttackModal
+          key={state.activeHackerAttack.id}
+          attack={state.activeHackerAttack}
+          now={state.lastTickAt}
+          guardianActive={Boolean(state.ais.guardian?.unlocked && state.ais.guardian.enabled)}
+          onSuccess={() => setState((s) => resolveHackerAttack(s, true))}
+          onFail={() => setState((s) => resolveHackerAttack(s, false))}
+        />
       )}
     </div>
   );

@@ -1540,3 +1540,161 @@ body,
   align-items: center;
   justify-content: center;
 }
+
+/* Hacker Attack Minigame Modal */
+.hacker-backdrop {
+  z-index: 80;
+  background: rgba(10, 4, 8, 0.84);
+}
+
+.hacker-modal {
+  width: min(520px, 95vw);
+  border-color: var(--danger);
+  box-shadow: 0 0 40px rgba(239, 68, 68, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: transform 0.1s ease, border-color 0.15s ease;
+}
+
+.hacker-modal.is-wrong {
+  border-color: #ff2a4b;
+  box-shadow: 0 0 44px rgba(255, 42, 75, 0.65);
+  transform: translateX(3px);
+}
+
+.hacker-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.hacker-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: #fca5a5;
+}
+
+.hacker-title h3 {
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: 0.05em;
+  color: #f87171;
+}
+
+.hacker-title p {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.hacker-timer {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--amber);
+}
+
+.hacker-timer.urgent {
+  color: #ff596c;
+  animation: pulseBadge 0.6s infinite;
+}
+
+.hacker-time-bar {
+  height: 5px;
+}
+
+.hacker-time-fill {
+  background: linear-gradient(90deg, var(--danger), var(--amber));
+}
+
+.hacker-progress-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.hacker-terminal {
+  padding: 14px;
+  border-radius: 10px;
+  background: #020612;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hacker-prompt-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--cyan);
+}
+
+.hacker-target {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-align: center;
+  padding: 6px 0;
+}
+
+.hacker-matched {
+  color: var(--emerald);
+  text-shadow: 0 0 10px rgba(16, 185, 129, 0.6);
+}
+
+.hacker-rest {
+  color: #e2e8f0;
+}
+
+.hacker-input {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.9);
+  color: var(--cyan);
+  font-size: 14px;
+  outline: none;
+}
+
+.hacker-input:focus {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.25);
+}
+
+.hacker-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.hacker-opt-btn {
+  justify-content: center;
+  padding: 10px 12px;
+  font-size: 13px;
+  background: rgba(15, 23, 42, 0.95);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.hacker-opt-btn:hover {
+  background: rgba(34, 211, 238, 0.16);
+  border-color: var(--cyan);
+}
+
+.hacker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  color: var(--muted);
+  font-size: 11px;
+}
