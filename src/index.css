@@ -385,25 +385,24 @@ body,
   opacity: 0.85;
 }
 
-/* Bottom Actions & Dock */
+/* Bottom Actions & Vertical Left Dock */
 .hud-actions {
   position: fixed;
-  bottom: 74px;
-  left: 50%;
-  transform: translateX(-50%);
+  bottom: 14px;
+  right: 14px;
   z-index: 20;
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-  justify-content: center;
+  justify-content: flex-end;
 }
 
 .hud-ticker {
   position: fixed;
-  bottom: 16px;
+  bottom: 14px;
   left: 14px;
   z-index: 20;
-  max-width: min(360px, 34vw);
+  max-width: min(520px, 60vw);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -431,11 +430,12 @@ body,
 
 .hud-dock {
   position: fixed;
-  bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
   z-index: 20;
   display: flex;
+  flex-direction: column;
   gap: 6px;
   padding: 6px;
   border-radius: 14px;
@@ -1084,7 +1084,7 @@ body,
 .hud-guide {
   position: fixed;
   top: 56px;
-  left: 12px;
+  right: 12px;
   z-index: 20;
   width: min(295px, 86vw);
   border-radius: 12px;
