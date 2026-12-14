@@ -12,6 +12,7 @@ import { OfflineModal } from './components/OfflineModal';
 import { PerformanceMonitor } from './components/PerformanceMonitor';
 import { ResearchDrawer } from './components/ResearchDrawer';
 import { SettingsModal } from './components/SettingsModal';
+import { StaffDrawer } from './components/StaffDrawer';
 import {
   buyHardware,
   buyLocation,
@@ -22,7 +23,10 @@ import {
   computeDerivedMetrics,
   createInitialState,
   dissipateHeatManual,
+  fireStaff,
+  fixTrainingError,
   hasFeature,
+  hireStaff,
   loadGameFromStorage,
   rebootAI,
   resolveActiveEvent,
@@ -32,6 +36,7 @@ import {
   saveGameToStorage,
   sellHardware,
   stabilizeAlignmentManual,
+  startAITraining,
   stepGame,
   toggleAIEnabled,
   toggleAIOverclock,
@@ -40,7 +45,6 @@ import {
   unlockAI,
   unlockAISkill,
   unlockNeuralNode,
-  upgradeAI,
 } from './game/engine';
 import type { AITypeId, GameState, OfflineReport } from './game/types';
 
@@ -120,6 +124,7 @@ export function App() {
           setState(res.state);
           return res.rewardText;
         }}
+        onFixTrainingError={(aiId, errId) => setState((s) => fixTrainingError(s, aiId, errId))}
         onSelectAI={handleOpenAI}
       />
 
@@ -161,11 +166,22 @@ export function App() {
           metrics={metrics}
           initialAI={aiDrawerFocus}
           onUnlockAI={(id) => setState((s) => unlockAI(s, id))}
-          onUpgradeAI={(id) => setState((s) => upgradeAI(s, id))}
+          onStartTraining={(id) => setState((s) => startAITraining(s, id))}
+          onFixTrainingError={(aiId, errId) => setState((s) => fixTrainingError(s, aiId, errId))}
           onUnlockSkill={(id, sk) => setState((s) => unlockAISkill(s, id, sk))}
           onToggleEnabled={(id) => setState((s) => toggleAIEnabled(s, id))}
           onToggleOverclock={(id) => setState((s) => toggleAIOverclock(s, id))}
           onRebootAI={(id) => setState((s) => rebootAI(s, id))}
+          onClose={() => setDrawer(null)}
+        />
+      )}
+
+      {drawer === 'staff' && (
+        <StaffDrawer
+          state={state}
+          metrics={metrics}
+          onHire={(role) => setState((s) => hireStaff(s, role))}
+          onFire={(id) => setState((s) => fireStaff(s, id))}
           onClose={() => setDrawer(null)}
         />
       )}

@@ -14,6 +14,7 @@ import {
   Network,
   Settings,
   Terminal,
+  Users,
   Zap,
 } from 'lucide-react';
 import { RESOURCE_SPRITES } from '../game/assets';
@@ -33,6 +34,7 @@ export type DrawerTab =
   | null
   | 'hardware'
   | 'ais'
+  | 'staff'
   | 'research'
   | 'contracts'
   | 'locations'
@@ -223,8 +225,11 @@ export const Hud: React.FC<HudProps> = ({
               <strong>Dinheiro ($)</strong>
               <div>Receita bruta: +{formatMoney(metrics.grossMoneyPerSec)}/s</div>
               <div>Custo de energia: -{formatMoney(metrics.energyUpkeepPerSec)}/s</div>
+              {metrics.salaryUpkeepPerSec > 0 && (
+                <div>Salários da equipe: -{formatMoney(metrics.salaryUpkeepPerSec)}/s</div>
+              )}
               <div>Saldo líquido: {formatMoney(metrics.netMoneyPerSec)}/s</div>
-              <small>Usado para comprar Hardware, IAs, Pesquisas e novos Locais.</small>
+              <small>Usado para Hardware, IAs, Estudos, Pesquisas, Equipe e Locais.</small>
             </div>
           </div>
 
@@ -473,6 +478,29 @@ export const Hud: React.FC<HudProps> = ({
         </button>
       )}
 
+      {/* Active AI Trainings strip (top-center) */}
+      {(state.trainings ?? []).length > 0 && (
+        <div className="hud-trainings-strip">
+          {(state.trainings ?? []).map((t) => (
+            <button
+              key={t.aiId}
+              type="button"
+              className="training-pill"
+              onClick={() => onToggleDrawer('ais')}
+              title="Clique para abrir o painel de IAs"
+            >
+              <span>
+                Estudo: <strong>{AI_TYPES[t.aiId].codename}</strong> → Nv.{t.targetLevel}
+              </span>
+              <span className="mono">{Math.round(t.progress)}%</span>
+              {t.errors.length > 0 && (
+                <span className="fleet-flag danger">⚠ {t.errors.length}</span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Bottom Dock */}
       <nav className="hud-dock" aria-label="Menu principal">
         <button
@@ -496,6 +524,19 @@ export const Hud: React.FC<HudProps> = ({
           )}
           <Bot size={18} />
           <span>IAs</span>
+        </button>
+        <button
+          type="button"
+          className={`dock-btn ${activeDrawer === 'staff' ? 'active' : ''} ${!hasFeature(state, 'staff') ? 'locked' : ''}`}
+          onClick={() => onToggleDrawer('staff')}
+          title={
+            hasFeature(state, 'staff')
+              ? `Equipe (${(state.staff ?? []).length}/${metrics.staffCap} cadeiras)`
+              : 'Requer: Escritório Coworking'
+          }
+        >
+          {hasFeature(state, 'staff') ? <Users size={18} /> : <Lock size={18} />}
+          <span>Equipe</span>
         </button>
         <button
           type="button"

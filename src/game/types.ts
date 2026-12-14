@@ -12,10 +12,51 @@ export type LocationId = 'quarto' | 'escritorio' | 'startup' | 'mega';
 export type FeatureId =
   | 'research'
   | 'events'
+  | 'staff'
   | 'overclock'
   | 'energy'
   | 'neural'
   | 'singularity';
+
+export type StaffRoleId = 'ml_engineer' | 'qa_reviewer' | 'data_scientist' | 'security_eng';
+
+export interface StaffDef {
+  id: StaffRoleId;
+  name: string;
+  role: string;
+  description: string;
+  effectSummary: string;
+  hireCost: number;
+  salaryPerSec: number;
+  shirtColor: string;
+  hairColor: string;
+  location: LocationId;
+}
+
+export interface StaffMember {
+  id: string;
+  roleId: StaffRoleId;
+  name: string;
+  hiredAt: number;
+}
+
+export interface TrainingError {
+  id: string;
+  label: string;
+  x: number; // % on scene
+  y: number; // % on scene
+}
+
+export interface TrainingSession {
+  aiId: AITypeId;
+  targetLevel: number;
+  progress: number; // 0..100
+  durationSec: number;
+  errors: TrainingError[];
+  nextErrorIn: number; // seconds
+  errorsFixed: number;
+  startedAt: number;
+}
 
 export type HardwareCategory = 'compute' | 'cooling' | 'energy';
 
@@ -26,6 +67,7 @@ export interface LocationDef {
   moneyCost: number;
   dataCost: number;
   hardwareCap: number; // max compute hardware units
+  staffCap: number; // max employees (= empty chairs in room)
   baseCooling: number;
   moneyMult: number;
   features: FeatureId[];
@@ -229,6 +271,9 @@ export interface GameState {
   contractsCompleted: number;
   activeHackerAttack: HackerAttack | null;
   nextHackerAttackAt: number;
+  staff: StaffMember[];
+  trainings: TrainingSession[];
+  qaFixAcc: number;
 
   quantumCores: number;
   totalQuantumCoresEarned: number;
@@ -265,6 +310,10 @@ export interface DerivedMetrics {
   netHeatPerSec: number;
   heatEfficiency: number;
   energyUpkeepPerSec: number;
+  salaryUpkeepPerSec: number;
+  staffCap: number;
+  maxTrainings: number;
+  trainingSpeedMult: number;
   grossMoneyPerSec: number;
   netMoneyPerSec: number;
   dataPerSec: number;

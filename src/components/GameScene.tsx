@@ -25,6 +25,7 @@ interface GameSceneProps {
   onCoreClick: () => void;
   onDataClick: () => void;
   onCollectDrop: () => string;
+  onFixTrainingError: (aiId: AITypeId, errorId: string) => void;
   onSelectAI: (id: AITypeId) => void;
 }
 
@@ -64,6 +65,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
   onCoreClick,
   onDataClick,
   onCollectDrop,
+  onFixTrainingError,
   onSelectAI,
 }) => {
   const [floats, setFloats] = useState<FloatText[]>([]);
@@ -142,7 +144,24 @@ export const GameScene: React.FC<GameSceneProps> = ({
     <div className="scene-viewport">
       <div className="scene-stage">
         <img src={sceneUrl} alt={loc.name} className="scene-bg" />
-        <SceneMonitorsOverlay location={state.location} />
+        <SceneMonitorsOverlay location={state.location} staff={state.staff ?? []} />
+
+        {/* Clickable Training Error bubbles directly on the scene (Game Dev Tycoon style!) */}
+        {(state.trainings ?? []).flatMap((t) =>
+          t.errors.map((err) => (
+            <button
+              key={err.id}
+              type="button"
+              className="scene-training-error"
+              style={{ left: `${err.x}%`, top: `${err.y}%` }}
+              onClick={() => onFixTrainingError(t.aiId, err.id)}
+              title={`Erro no estudo de ${AI_TYPES[t.aiId].codename} — Clique para corrigir (+7%)`}
+            >
+              <span>⚠ {err.label}</span>
+              <small>{AI_TYPES[t.aiId].codename}</small>
+            </button>
+          )),
+        )}
 
         {heatAlpha > 0 && (
           <div

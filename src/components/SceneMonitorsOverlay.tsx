@@ -1,8 +1,10 @@
 import React, { useMemo } from 'react';
-import type { LocationId } from '../game/types';
+import { STAFF_DEFS } from '../game/data';
+import type { LocationId, StaffMember } from '../game/types';
 
 interface SceneMonitorsOverlayProps {
   location: LocationId;
+  staff: StaffMember[];
 }
 
 interface DeskSpec {
@@ -11,6 +13,8 @@ interface DeskSpec {
   w: number;
   dual: boolean;
   color: string;
+  chairX?: number;
+  chairY?: number;
 }
 
 interface SceneSpec {
@@ -32,10 +36,8 @@ const SCENE_SPECS: Record<LocationId, SceneSpec> = {
     oy: 178,
     s: 2.3,
     desks: [
-      { gx: 22, gy: 34, w: 22, dual: true, color: '#38bdf8' },
-      { gx: 46, gy: 34, w: 22, dual: true, color: '#34d399' },
-      { gx: 22, gy: 66, w: 22, dual: true, color: '#38bdf8' },
-      { gx: 46, gy: 66, w: 22, dual: true, color: '#a78bfa' },
+      { gx: 22, gy: 42, w: 22, dual: true, color: '#38bdf8', chairX: 29, chairY: 56 },
+      { gx: 46, gy: 42, w: 22, dual: true, color: '#34d399', chairX: 53, chairY: 56 },
     ],
   },
   startup: {
@@ -43,10 +45,10 @@ const SCENE_SPECS: Record<LocationId, SceneSpec> = {
     oy: 176,
     s: 2.3,
     desks: [
-      { gx: 44, gy: 18, w: 24, dual: true, color: '#f472b6' },
-      { gx: 76, gy: 18, w: 24, dual: true, color: '#38bdf8' },
-      { gx: 44, gy: 58, w: 24, dual: true, color: '#34d399' },
-      { gx: 76, gy: 58, w: 24, dual: true, color: '#38bdf8' },
+      { gx: 44, gy: 18, w: 24, dual: true, color: '#f472b6', chairX: 52, chairY: 32 },
+      { gx: 76, gy: 18, w: 24, dual: true, color: '#38bdf8', chairX: 84, chairY: 32 },
+      { gx: 44, gy: 58, w: 24, dual: true, color: '#34d399', chairX: 52, chairY: 72 },
+      { gx: 76, gy: 58, w: 24, dual: true, color: '#38bdf8', chairX: 84, chairY: 72 },
     ],
   },
   mega: {
@@ -54,15 +56,15 @@ const SCENE_SPECS: Record<LocationId, SceneSpec> = {
     oy: 148,
     s: 2.18,
     desks: [
-      { gx: 18, gy: 10, w: 22, dual: true, color: '#38bdf8' },
-      { gx: 48, gy: 10, w: 22, dual: true, color: '#34d399' },
-      { gx: 78, gy: 10, w: 22, dual: true, color: '#fbbf24' },
-      { gx: 10, gy: 36, w: 22, dual: true, color: '#f472b6' },
-      { gx: 10, gy: 66, w: 22, dual: true, color: '#a78bfa' },
-      { gx: 94, gy: 34, w: 22, dual: true, color: '#22d3ee' },
-      { gx: 94, gy: 64, w: 22, dual: true, color: '#38bdf8' },
-      { gx: 28, gy: 96, w: 22, dual: true, color: '#38bdf8' },
-      { gx: 60, gy: 96, w: 22, dual: true, color: '#34d399' },
+      { gx: 18, gy: 10, w: 22, dual: true, color: '#38bdf8', chairX: 26, chairY: 22 },
+      { gx: 48, gy: 10, w: 22, dual: true, color: '#34d399', chairX: 56, chairY: 22 },
+      { gx: 78, gy: 10, w: 22, dual: true, color: '#fbbf24', chairX: 86, chairY: 22 },
+      { gx: 10, gy: 36, w: 22, dual: true, color: '#f472b6', chairX: 18, chairY: 48 },
+      { gx: 10, gy: 66, w: 22, dual: true, color: '#a78bfa', chairX: 18, chairY: 78 },
+      { gx: 94, gy: 34, w: 22, dual: true, color: '#22d3ee', chairX: 102, chairY: 46 },
+      { gx: 94, gy: 64, w: 22, dual: true, color: '#38bdf8', chairX: 102, chairY: 76 },
+      { gx: 28, gy: 96, w: 22, dual: true, color: '#38bdf8', chairX: 36, chairY: 108 },
+      { gx: 60, gy: 96, w: 22, dual: true, color: '#34d399', chairX: 68, chairY: 108 },
     ],
   },
 };
@@ -71,9 +73,10 @@ function iso(gx: number, gy: number, gz: number, ox: number, oy: number, s: numb
   return [ox + (gx - gy) * s * 1.15, oy + (gx + gy) * s * 0.58 - gz * s * 0.92];
 }
 
-export const SceneMonitorsOverlay: React.FC<SceneMonitorsOverlayProps> = ({ location }) => {
+export const SceneMonitorsOverlay: React.FC<SceneMonitorsOverlayProps> = ({ location, staff }) => {
+  const spec = SCENE_SPECS[location];
+
   const monitors = useMemo(() => {
-    const spec = SCENE_SPECS[location];
     const list: {
       key: string;
       poly: string;
@@ -114,7 +117,34 @@ export const SceneMonitorsOverlay: React.FC<SceneMonitorsOverlayProps> = ({ loca
     });
 
     return list;
-  }, [location]);
+  }, [spec]);
+
+  // Dynamically seat ONLY hired employees in the available office chairs!
+  const seatedEmployees = useMemo(() => {
+    const chairs = spec.desks.filter((d) => d.chairX !== undefined && d.chairY !== undefined);
+    return staff.slice(0, chairs.length).map((member, idx) => {
+      const ch = chairs[idx];
+      const def = STAFF_DEFS[member.roleId];
+      const cx = ch.chairX!;
+      const cy = ch.chairY!;
+      const head = iso(cx + 3.4, cy + 3.2, 16.8, spec.ox, spec.oy, spec.s);
+      const torsoTop = iso(cx + 3.4, cy + 3.2, 13.5, spec.ox, spec.oy, spec.s);
+      const torsoBot = iso(cx + 3.4, cy + 3.2, 7.2, spec.ox, spec.oy, spec.s);
+      return {
+        id: member.id,
+        name: member.name,
+        shirt: def.shirtColor,
+        hair: def.hairColor,
+        headX: head[0],
+        headY: head[1],
+        torsoTopX: torsoTop[0],
+        torsoTopY: torsoTop[1],
+        torsoBotY: torsoBot[1],
+        r: spec.s * 3.1,
+        delay: `${(idx * 0.25) % 1.5}s`,
+      };
+    });
+  }, [spec, staff]);
 
   return (
     <svg
@@ -140,6 +170,41 @@ export const SceneMonitorsOverlay: React.FC<SceneMonitorsOverlayProps> = ({ loca
               style={{ animationDelay: l.delay }}
             />
           ))}
+        </g>
+      ))}
+
+      {/* Hired employees seated dynamically in the office chairs */}
+      {seatedEmployees.map((emp) => (
+        <g
+          key={emp.id}
+          className="seated-employee"
+          style={{ animationDelay: emp.delay }}
+        >
+          {/* Torso */}
+          <rect
+            x={emp.torsoTopX - emp.r * 1.15}
+            y={emp.torsoTopY}
+            width={emp.r * 2.3}
+            height={Math.max(10, emp.torsoBotY - emp.torsoTopY + 4)}
+            rx={3}
+            fill={emp.shirt}
+            stroke="#070b14"
+            strokeWidth="1.2"
+          />
+          {/* Head */}
+          <circle
+            cx={emp.headX}
+            cy={emp.headY}
+            r={emp.r}
+            fill="#e8b896"
+            stroke="#070b14"
+            strokeWidth="1.2"
+          />
+          {/* Hair cap */}
+          <path
+            d={`M ${emp.headX - emp.r * 0.95} ${emp.headY - emp.r * 0.15} A ${emp.r} ${emp.r} 0 0 1 ${emp.headX + emp.r * 0.95} ${emp.headY - emp.r * 0.15} Z`}
+            fill={emp.hair}
+          />
         </g>
       ))}
 

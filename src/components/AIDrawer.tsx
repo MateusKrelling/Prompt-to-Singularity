@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Check, Flame, Lock, Power, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, BookOpen, Bug, Check, Flame, Lock, Power, RefreshCw, X } from 'lucide-react';
 import { AI_SPRITES } from '../game/assets';
 import {
   AI_TYPE_ORDER,
@@ -10,8 +10,8 @@ import {
 } from '../game/data';
 import {
   canUnlockAISkill,
-  getAILevelCost,
   getSkillCost,
+  getTrainingCost,
   hasFeature,
   locationReached,
 } from '../game/engine';
@@ -25,7 +25,8 @@ interface AIDrawerProps {
   metrics: DerivedMetrics;
   initialAI?: AITypeId;
   onUnlockAI: (id: AITypeId) => void;
-  onUpgradeAI: (id: AITypeId) => void;
+  onStartTraining: (id: AITypeId) => void;
+  onFixTrainingError: (aiId: AITypeId, errorId: string) => void;
   onUnlockSkill: (id: AITypeId, skillId: string) => void;
   onToggleEnabled: (id: AITypeId) => void;
   onToggleOverclock: (id: AITypeId) => void;
@@ -38,7 +39,8 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
   metrics,
   initialAI = 'assistant',
   onUnlockAI,
-  onUpgradeAI,
+  onStartTraining,
+  onFixTrainingError,
   onUnlockSkill,
   onToggleEnabled,
   onToggleOverclock,
@@ -58,10 +60,14 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
   const reqResName = def.requiredResearch
     ? RESEARCH_DEFS.find((r) => r.id === def.requiredResearch)?.name
     : null;
-  const lvlCost = getAILevelCost(selectedId, ai.level, state.neuralNodes);
+  const trainings = state.trainings ?? [];
+  const activeTraining = trainings.find((t) => t.aiId === selectedId);
+  const trainingSlotsFull = trainings.length >= metrics.maxTrainings;
+  const lvlCost = getTrainingCost(state, selectedId);
   const hasLvlMoney = state.money >= lvlCost.money;
   const hasLvlData = state.data >= lvlCost.data;
-  const canUpgrade = ai.unlocked && hasLvlMoney && hasLvlData;
+  const canStartTraining =
+    ai.unlocked && !activeTraining && !trainingSlotsFull && hasLvlMoney && hasLvlData;
   const hasUnlockMoney = state.money >= def.unlockMoney;
   const hasUnlockData = state.data >= def.unlockData;
   const canUnlock = !ai.unlocked && locOk && resOk && hasUnlockMoney && hasUnlockData;
@@ -220,23 +226,69 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                 </div>
               )}
 
+              {activeTraining && (
+                <div className="training-panel">
+                  <div className="training-head">
+                    <strong>
+                      <BookOpen size={14} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+                      Estudando para Nv.{activeTraining.targetLevel}
+                    </strong>
+                    <span className="mono">{Math.round(activeTraining.progress)}%</span>
+                  </div>
+                  <div className="progress-track">
+                    <div
+                      className="progress-fill"
+                      style={{ width: `${Math.min(100, activeTraining.progress)}%` }}
+                    />
+                  </div>
+                  {activeTraining.errors.length > 0 ? (
+                    <div className="training-errors-row">
+                      {activeTraining.errors.map((err) => (
+                        <button
+                          key={err.id}
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          onClick={() => onFixTrainingError(selectedId, err.id)}
+                          title="Clique para corrigir o erro (+7% progresso)"
+                        >
+                          <Bug size={13} /> Corrigir: {err.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <small className="ai-level-hint">
+                      Treinamento estável! Corrija os erros que surgirem para acelerar (ou contrate um Revisor QA).
+                    </small>
+                  )}
+                </div>
+              )}
+
               <div className="ai-controls-bar">
                 <button
                   type="button"
                   className="btn btn-sm btn-primary"
-                  disabled={!canUpgrade}
-                  onClick={() => onUpgradeAI(selectedId)}
-                  title="Cada nível: +20% produção, +30% Compute base, +25% Calor base"
+                  disabled={!canStartTraining}
+                  onClick={() => onStartTraining(selectedId)}
+                  title={`Inicia sessão de estudo (~${lvlCost.durationSec}s) para subir ao Nv.${ai.level + 1}`}
                 >
-                  Evoluir Nv.{ai.level + 1} (
-                  <span className={hasLvlMoney ? '' : 'cost-miss'}>
-                    {formatMoney(lvlCost.money)}
-                  </span>
-                  {' + '}
-                  <span className={hasLvlData ? '' : 'cost-miss'}>
-                    {formatData(lvlCost.data)}
-                  </span>
-                  )
+                  <BookOpen size={14} />
+                  {activeTraining ? (
+                    'Estudando...'
+                  ) : trainingSlotsFull ? (
+                    `Limite de estudos (${trainings.length}/${metrics.maxTrainings})`
+                  ) : (
+                    <>
+                      Estudar Nv.{ai.level + 1} (
+                      <span className={hasLvlMoney ? '' : 'cost-miss'}>
+                        {formatMoney(lvlCost.money)}
+                      </span>
+                      {' + '}
+                      <span className={hasLvlData ? '' : 'cost-miss'}>
+                        {formatData(lvlCost.data)}
+                      </span>
+                      )
+                    </>
+                  )}
                 </button>
                 <button
                   type="button"

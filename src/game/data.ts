@@ -8,11 +8,71 @@ import type {
   ResearchDef,
   SkillEffect,
   SkillNodeDef,
+  StaffDef,
+  StaffRoleId,
 } from './types';
 
 export const SAVE_VERSION = 2;
 export const SINGULARITY_COMPUTE_REQ = 2_000_000; // 2 EF
-export const SKILL_MIN_LEVEL: Record<1 | 2 | 3 | 4, number> = { 1: 5, 2: 12, 3: 22, 4: 35 };
+export const SKILL_MIN_LEVEL: Record<1 | 2 | 3 | 4, number> = { 1: 2, 2: 5, 3: 8, 4: 11 };
+
+export const STAFF_DEFS: Record<StaffRoleId, StaffDef> = {
+  ml_engineer: {
+    id: 'ml_engineer',
+    name: 'Engenheiro de ML',
+    role: 'Treinamento',
+    description: 'Acompanha as sessões de estudo das IAs e otimiza hiperparâmetros.',
+    effectSummary: '+35% velocidade de estudo e +1 treino simultâneo',
+    hireCost: 1_800,
+    salaryPerSec: 12,
+    shirtColor: '#3b82f6',
+    hairColor: '#2d1e17',
+    location: 'escritorio',
+  },
+  qa_reviewer: {
+    id: 'qa_reviewer',
+    name: 'Revisor / QA de IA',
+    role: 'Qualidade',
+    description: 'Detecta e corrige erros de treinamento automaticamente enquanto a IA estuda.',
+    effectSummary: 'Corrige erros de estudo automaticamente',
+    hireCost: 2_400,
+    salaryPerSec: 15,
+    shirtColor: '#10b981',
+    hairColor: '#6b3e26',
+    location: 'escritorio',
+  },
+  data_scientist: {
+    id: 'data_scientist',
+    name: 'Cientista de Dados',
+    role: 'Datasets',
+    description: 'Limpa e estrutura datasets, acelerando coleta e barateando estudos.',
+    effectSummary: '+25% coleta de Dados e -15% custo de Dados no estudo',
+    hireCost: 18_000,
+    salaryPerSec: 85,
+    shirtColor: '#f59e0b',
+    hairColor: '#78350f',
+    location: 'startup',
+  },
+  security_eng: {
+    id: 'security_eng',
+    name: 'Eng. de Segurança',
+    role: 'Defesa',
+    description: 'Reforça o alinhamento e protege o cluster contra invasões.',
+    effectSummary: '+0.15%/s Alinhamento e +4s extras em Ataques Hackers',
+    hireCost: 25_000,
+    salaryPerSec: 110,
+    shirtColor: '#a855f7',
+    hairColor: '#1e1b18',
+    location: 'startup',
+  },
+};
+
+export const STAFF_ROLE_ORDER: StaffRoleId[] = [
+  'ml_engineer',
+  'qa_reviewer',
+  'data_scientist',
+  'security_eng',
+];
 
 export const LOCATIONS: Record<LocationId, LocationDef> = {
   quarto: {
@@ -22,26 +82,28 @@ export const LOCATIONS: Record<LocationId, LocationDef> = {
     moneyCost: 0,
     dataCost: 0,
     hardwareCap: 6,
+    staffCap: 0,
     baseCooling: 4,
     moneyMult: 1,
     features: [],
-    unlockText: ['IA Assistente e IA Mineradora', 'PCs Antigos e Exaustores', 'Prompts e coleta manual'],
+    unlockText: ['IA Assistente e IA Mineradora', 'PCs Antigos e Exaustores', 'Estudo manual (1 IA por vez)'],
     scene: 'quarto-pc-velho',
     coreSpot: { x: 46, y: 46 },
   },
   escritorio: {
     id: 'escritorio',
     name: 'Escritório Coworking',
-    subtitle: 'Mesa alugada, café infinito e clientes de verdade',
+    subtitle: 'Mesa alugada, café infinito e os primeiros funcionários',
     moneyCost: 8_000,
     dataCost: 400,
     hardwareCap: 18,
+    staffCap: 2,
     baseCooling: 15,
     moneyMult: 1.5,
-    features: ['research', 'events'],
+    features: ['research', 'events', 'staff'],
     unlockText: [
+      'Equipe: 2 cadeiras para contratar funcionários',
       'Painel de Pesquisa',
-      'Eventos e clientes',
       'IA Desenvolvedora',
       'Rigs de GPU e Refrigeração Líquida',
       'Limite de hardware 6 → 18',
@@ -52,14 +114,16 @@ export const LOCATIONS: Record<LocationId, LocationDef> = {
   startup: {
     id: 'startup',
     name: 'Startup HQ',
-    subtitle: 'Investidores, open-space e um data room próprio',
+    subtitle: 'Investidores, open-space e um time completo de P&D',
     moneyCost: 2_000_000,
     dataCost: 60_000,
     hardwareCap: 40,
+    staffCap: 4,
     baseCooling: 60,
     moneyMult: 2,
-    features: ['research', 'events', 'overclock', 'energy'],
+    features: ['research', 'events', 'staff', 'overclock', 'energy'],
     unlockText: [
+      'Equipe: 4 cadeiras + Cientista de Dados e Segurança',
       'IA Criativa e IA Guardiã',
       'Overclock de IAs',
       'Racks de Servidores, Criogenia e Energia Solar',
@@ -71,18 +135,19 @@ export const LOCATIONS: Record<LocationId, LocationDef> = {
   mega: {
     id: 'mega',
     name: 'Mega-Nacional',
-    subtitle: 'Uma megacidade inteira roda nos seus data centers',
+    subtitle: 'Andar inteiro com 9 estações e Rede Neural central',
     moneyCost: 5_000_000_000,
     dataCost: 80_000_000,
     hardwareCap: 120,
+    staffCap: 9,
     baseCooling: 400,
     moneyMult: 3,
-    features: ['research', 'events', 'overclock', 'energy', 'neural', 'singularity'],
+    features: ['research', 'events', 'staff', 'overclock', 'energy', 'neural', 'singularity'],
     unlockText: [
+      'Equipe: 9 cadeiras de especialistas',
       'IA Financeira e IA Arquiteta',
       'Data Centers Regionais, Submarinos e Esfera Dyson',
-      'Reator SMR',
-      'Rede Neural e Singularidade',
+      'Reator SMR, Rede Neural e Singularidade',
       'Limite de hardware 40 → 120',
     ],
     scene: 'megacidade-datacenter',

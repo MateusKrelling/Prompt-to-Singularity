@@ -10,6 +10,7 @@ import {
   SAVE_VERSION,
   SINGULARITY_COMPUTE_REQ,
   SKILL_MIN_LEVEL,
+  STAFF_DEFS,
 } from './data';
 import { formatData, formatMoney } from './format';
 import type {
@@ -29,6 +30,9 @@ import type {
   PerAIMetrics,
   ScenarioDrop,
   SkillNodeDef,
+  StaffMember,
+  StaffRoleId,
+  TrainingSession,
 } from './types';
 
 export const SAVE_KEY = 'prompt_to_singularity_save_v2';
@@ -186,7 +190,8 @@ export function createHackerAttack(state: GameState, now = Date.now()): HackerAt
     commands.push(pick);
   }
   const guardianActive = Boolean(state.ais.guardian?.unlocked && state.ais.guardian.enabled);
-  const timeLimitMs = guardianActive ? 37_000 : 32_000;
+  const secCount = (state.staff ?? []).filter((s) => s.roleId === 'security_eng').length;
+  const timeLimitMs = (guardianActive ? 37_000 : 32_000) + secCount * 4_000;
   return {
     id: makeId('hack'),
     totalCommands,
@@ -245,6 +250,9 @@ export function createInitialState(
     contractsCompleted: 0,
     activeHackerAttack: null,
     nextHackerAttackAt: now + 120_000,
+    staff: [],
+    trainings: [],
+    qaFixAcc: 0,
 
     quantumCores: preserves?.quantumCores ?? 0,
     totalQuantumCoresEarned: preserves?.totalQuantumCoresEarned ?? 0,
@@ -464,12 +472,24 @@ export function computeDerivedMetrics(state: GameState, now = Date.now()): Deriv
     perAI[id] = { money: 0, data: 0, compute: computeUse, heat: heatGen, active: true };
   }
 
+  const staff = state.staff ?? [];
+  const trainings = state.trainings ?? [];
+  const mlCount = staff.filter((s) => s.roleId === 'ml_engineer').length;
+  const dsCount = staff.filter((s) => s.roleId === 'data_scientist').length;
+  const secCount = staff.filter((s) => s.roleId === 'security_eng').length;
+  const salaryUpkeepPerSec = staff.reduce((acc, s) => acc + (STAFF_DEFS[s.roleId]?.salaryPerSec ?? 0), 0);
+  const maxTrainings = Math.min(4, 1 + mlCount);
+  const trainingSpeedMult = 1 + mlCount * 0.35;
+  const unfixedErrors = trainings.reduce((acc, t) => acc + t.errors.length, 0);
+
+  alignmentDriftPerSec += secCount * 0.15 - unfixedErrors * 0.12;
+
   const pulseActive = (state.pulseUntil ?? 0) > now;
   const comboActive = (state.comboUntil ?? 0) > now && (state.comboCount ?? 0) > 0;
   const comboMultiplier = comboActive ? 1 + Math.min(2.0, state.comboCount * 0.08) : 1;
   const comboGlobalBoost = comboActive ? 1 + Math.min(0.25, state.comboCount * 0.01) : 1;
 
-  let heatGeneration = passiveHeat + aiHeatGen;
+  let heatGeneration = passiveHeat + aiHeatGen + unfixedErrors * 0.7;
   if (res.includes('res_liquid_cooling')) heatGeneration *= 0.9;
   if (nn.includes('nn_cryo_lattice')) heatGeneration *= 0.75;
   if (state.overdriveMode && nn.includes('nn_overdrive_mode')) heatGeneration *= 1.45;
@@ -504,7 +524,9 @@ export function computeDerivedMetrics(state: GameState, now = Date.now()): Deriv
   const moneyResMult =
     (res.includes('res_multimodal') ? 1.5 : 1) * (res.includes('res_quant') ? 1.5 : 1);
   const dataMult =
-    (1 + sk.dataGlobalAdd) * (res.includes('res_data_compression') ? 1.6 : 1);
+    (1 + sk.dataGlobalAdd) *
+    (res.includes('res_data_compression') ? 1.6 : 1) *
+    (1 + dsCount * 0.25);
 
   let grossMoneyPerSec = 0;
   let dataPerSec = nn.includes('nn_auto_protocol') ? 2 : 0;
@@ -540,7 +562,7 @@ export function computeDerivedMetrics(state: GameState, now = Date.now()): Deriv
   const autoPromptPerSec =
     (res.includes('res_auto_click') ? 1 : 0) + sk.autoPromptAdd;
 
-  const netMoneyPerSec = grossMoneyPerSec - energyUpkeepPerSec;
+  const netMoneyPerSec = grossMoneyPerSec - energyUpkeepPerSec - salaryUpkeepPerSec;
 
   const hasArchitect = state.ais.architect?.unlocked;
   const canPrestige =
@@ -574,6 +596,10 @@ export function computeDerivedMetrics(state: GameState, now = Date.now()): Deriv
     netHeatPerSec,
     heatEfficiency,
     energyUpkeepPerSec,
+    salaryUpkeepPerSec,
+    staffCap: loc.staffCap,
+    maxTrainings,
+    trainingSpeedMult,
     grossMoneyPerSec,
     netMoneyPerSec,
     dataPerSec,
@@ -812,6 +838,61 @@ export function stepGame(state: GameState, dtSeconds: number, now = Date.now()):
     return c;
   });
 
+  // Active AI Training sessions ("Estudar") + Training Errors + QA auto-fix
+  const ERROR_LABELS = ['Bug de Peso', 'Overfitting', 'Viés', 'Gradiente'];
+  const qaCount = (state.staff ?? []).filter((s) => s.roleId === 'qa_reviewer').length;
+  let qaFixAcc = (state.qaFixAcc ?? 0) + dt * qaCount * 0.32;
+  const nextTrainings: TrainingSession[] = [];
+
+  for (const t of state.trainings ?? []) {
+    let errors = t.errors;
+    let nextErrorIn = t.nextErrorIn - dt;
+    let errorsFixed = t.errorsFixed;
+    let progress = t.progress;
+
+    if (nextErrorIn <= 0 && errors.length < 4) {
+      nextErrorIn = 4.5 + Math.random() * 3.5;
+      errors = [
+        ...errors,
+        {
+          id: makeId('err'),
+          label: ERROR_LABELS[Math.floor(Math.random() * ERROR_LABELS.length)],
+          x: 34 + Math.floor(Math.random() * 32),
+          y: 34 + Math.floor(Math.random() * 26),
+        },
+      ];
+    }
+
+    // QA Reviewer automatically fixes an error
+    if (qaFixAcc >= 1 && errors.length > 0) {
+      qaFixAcc -= 1;
+      errors = errors.slice(1);
+      errorsFixed += 1;
+      progress = Math.min(100, progress + 5);
+    }
+
+    const errorPenalty = Math.max(0.25, 1 - errors.length * 0.2);
+    const rate = (100 / Math.max(5, t.durationSec)) * metrics.trainingSpeedMult * errorPenalty;
+    progress += rate * dt;
+
+    if (progress >= 100) {
+      const targetAI = nextAIs[t.aiId];
+      if (targetAI?.unlocked) {
+        nextAIs[t.aiId] = { ...targetAI, level: targetAI.level + 1 };
+        logs = pushLog(
+          { ...state, logs },
+          AI_TYPES[t.aiId].codename,
+          `Estudo concluído! Subiu para Nível ${targetAI.level + 1} (${errorsFixed} erros corrigidos).`,
+          'success',
+          now,
+        );
+      }
+    } else {
+      nextTrainings.push({ ...t, progress, errors, nextErrorIn, errorsFixed });
+    }
+  }
+  if (qaFixAcc > 2) qaFixAcc = 2;
+
   // Hacker Attack minigame trigger (after at least 1 AI is unlocked)
   let activeHackerAttack = state.activeHackerAttack ?? null;
   let nextHackerAttackAt = state.nextHackerAttackAt ?? now + 120_000;
@@ -852,6 +933,8 @@ export function stepGame(state: GameState, dtSeconds: number, now = Date.now()):
     contracts,
     activeHackerAttack,
     nextHackerAttackAt,
+    trainings: nextTrainings,
+    qaFixAcc,
     architectAcc,
     activeEvent,
     nextEventAt,
@@ -1410,6 +1493,131 @@ export function resolveHackerAttack(
   };
 }
 
+const STAFF_FIRST_NAMES = [
+  'Ana', 'Lucas', 'Marina', 'Rafael', 'Camila', 'Diego', 'Beatriz', 'Thiago',
+  'Júlia', 'Gabriel', 'Letícia', 'Bruno', 'Helena', 'Felipe', 'Sofia', 'Pedro',
+];
+
+export function getTrainingCost(
+  state: GameState,
+  typeId: AITypeId,
+): { money: number; data: number; durationSec: number } {
+  const ai = state.ais[typeId];
+  const base = getAILevelCost(typeId, ai.level, state.neuralNodes);
+  const dsCount = (state.staff ?? []).filter((s) => s.roleId === 'data_scientist').length;
+  const dataDiscount = Math.pow(0.85, dsCount);
+  return {
+    money: base.money,
+    data: Math.max(1, Math.round(base.data * dataDiscount)),
+    durationSec: Math.min(42, 12 + ai.level * 2),
+  };
+}
+
+export function startAITraining(state: GameState, typeId: AITypeId, now = Date.now()): GameState {
+  const ai = state.ais[typeId];
+  if (!ai?.unlocked) return state;
+  const trainings = state.trainings ?? [];
+  if (trainings.some((t) => t.aiId === typeId)) return state;
+  const metrics = computeDerivedMetrics(state, now);
+  if (trainings.length >= metrics.maxTrainings) return state;
+
+  const cost = getTrainingCost(state, typeId);
+  if (state.money < cost.money || state.data < cost.data) return state;
+
+  const session: TrainingSession = {
+    aiId: typeId,
+    targetLevel: ai.level + 1,
+    progress: 0,
+    durationSec: cost.durationSec,
+    errors: [],
+    nextErrorIn: 3.2,
+    errorsFixed: 0,
+    startedAt: now,
+  };
+
+  return {
+    ...state,
+    money: state.money - cost.money,
+    data: state.data - cost.data,
+    trainings: [...trainings, session],
+    logs: pushLog(
+      state,
+      AI_TYPES[typeId].codename,
+      `Iniciou estudo para Nível ${ai.level + 1}! Corrija os erros que surgirem.`,
+      'info',
+      now,
+    ),
+  };
+}
+
+export function fixTrainingError(
+  state: GameState,
+  aiId: AITypeId,
+  errorId: string,
+): GameState {
+  const trainings = state.trainings ?? [];
+  const next = trainings.map((t) => {
+    if (t.aiId !== aiId) return t;
+    const exists = t.errors.some((e) => e.id === errorId);
+    if (!exists) return t;
+    return {
+      ...t,
+      errors: t.errors.filter((e) => e.id !== errorId),
+      errorsFixed: t.errorsFixed + 1,
+      progress: Math.min(100, t.progress + 7),
+    };
+  });
+  return { ...state, trainings: next };
+}
+
+export function hireStaff(state: GameState, roleId: StaffRoleId, now = Date.now()): GameState {
+  const def = STAFF_DEFS[roleId];
+  if (!def) return state;
+  if (!locationReached(state.location, def.location)) return state;
+  const staff = state.staff ?? [];
+  const cap = LOCATIONS[state.location].staffCap;
+  if (staff.length >= cap) return state;
+  if (state.money < def.hireCost) return state;
+
+  const usedNames = new Set(staff.map((s) => s.name));
+  const pool = STAFF_FIRST_NAMES.filter((n) => !usedNames.has(n));
+  const name =
+    pool.length > 0
+      ? pool[Math.floor(Math.random() * pool.length)]
+      : `${STAFF_FIRST_NAMES[staff.length % STAFF_FIRST_NAMES.length]} #${staff.length + 1}`;
+
+  const member: StaffMember = {
+    id: makeId('stf'),
+    roleId,
+    name,
+    hiredAt: now,
+  };
+
+  return {
+    ...state,
+    money: state.money - def.hireCost,
+    staff: [...staff, member],
+    logs: pushLog(
+      state,
+      'Equipe',
+      `${name} (${def.name}) contratado! Sentou na cadeira #${staff.length + 1}.`,
+      'success',
+      now,
+    ),
+  };
+}
+
+export function fireStaff(state: GameState, staffId: string, now = Date.now()): GameState {
+  const staff = state.staff ?? [];
+  const target = staff.find((s) => s.id === staffId);
+  if (!target) return state;
+  return {
+    ...state,
+    staff: staff.filter((s) => s.id !== staffId),
+    logs: pushLog(state, 'Equipe', `${target.name} desligado da equipe.`, 'warn', now),
+  };
+}
+
 export function saveGameToStorage(state: GameState): void {
   try {
     const payload = { ...state, lastSavedAt: Date.now() };
@@ -1443,6 +1651,9 @@ export function loadGameFromStorage(): { state: GameState; offline: OfflineRepor
       contractsCompleted: parsed.contractsCompleted ?? 0,
       activeHackerAttack: parsed.activeHackerAttack ?? null,
       nextHackerAttackAt: parsed.nextHackerAttackAt ?? now + 120_000,
+      staff: Array.isArray(parsed.staff) ? parsed.staff : [],
+      trainings: Array.isArray(parsed.trainings) ? parsed.trainings : [],
+      qaFixAcc: parsed.qaFixAcc ?? 0,
     };
     const elapsed = Math.max(0, (now - (hydrated.lastSavedAt || now)) / 1000);
     if (elapsed < 15) {
