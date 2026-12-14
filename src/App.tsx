@@ -121,7 +121,6 @@ export function App() {
           return res.rewardText;
         }}
         onSelectAI={handleOpenAI}
-        onOpenHardware={() => setDrawer('hardware')}
       />
 
       <Hud

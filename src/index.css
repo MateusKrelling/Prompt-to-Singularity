@@ -1802,3 +1802,54 @@ body,
 .hud-actions {
   bottom: 104px;
 }
+
+/* Walking AIs on office floor + Equal-sized PROMPT & DADOS spots */
+.scene-core-spot,
+.scene-data-spot {
+  width: 74px;
+  height: 74px;
+}
+
+.walking-ai {
+  position: absolute;
+  transform: translate(-50%, -85%);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  transition: left 2.8s ease-in-out, top 2.8s ease-in-out;
+}
+
+.walking-ai:hover {
+  z-index: 95 !important;
+}
+
+.walking-ai.is-off {
+  opacity: 0.45;
+  filter: grayscale(0.7);
+}
+
+.walking-sprite-wrap {
+  display: inline-flex;
+  filter: drop-shadow(0 5px 4px rgba(0, 0, 0, 0.55));
+}
+
+.walking-ai.is-walking .walking-sprite-wrap {
+  animation: walkBob 0.55s ease-in-out infinite;
+}
+
+.walking-sprite-wrap.is-flipped img {
+  transform: scaleX(-1);
+}
+
+@keyframes walkBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+.hud-actions {
+  bottom: 18px;
+}

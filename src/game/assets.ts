@@ -6,6 +6,10 @@ export function assetGif(id: string): string {
   return `${ASSET_BASE}/${id}/${id}.gif?v=6`;
 }
 
+export function assetPng(id: string): string {
+  return `${ASSET_BASE}/${id}/${id}.png?v=7`;
+}
+
 export const RESOURCE_SPRITES = {
   money: assetGif('recurso-dinheiro'),
   data: assetGif('recurso-dados'),
@@ -40,15 +44,15 @@ export const HARDWARE_SPRITES: Record<string, string> = {
 };
 
 export const LOCATION_SCENES: Record<LocationId, string> = {
-  quarto: assetGif('quarto-pc-velho'),
-  escritorio: assetGif('escritorio-coworking'),
-  startup: assetGif('startup-hq'),
-  mega: assetGif('megacidade-datacenter'),
+  quarto: assetPng('quarto-pc-velho'),
+  escritorio: assetPng('escritorio-coworking'),
+  startup: assetPng('startup-hq'),
+  mega: assetPng('megacidade-datacenter'),
 };
 
 export function getLocationSceneSprite(location: LocationId, singularities = 0): string {
   if (singularities > 0 && location === 'mega') {
-    return assetGif('ponte-orbital-singularidade');
+    return assetPng('megacidade-datacenter');
   }
   return LOCATION_SCENES[location];
 }
