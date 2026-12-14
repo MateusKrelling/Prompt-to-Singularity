@@ -7,6 +7,7 @@ import { LocationsDrawer } from './components/LocationsDrawer';
 import { LogsDrawer } from './components/LogsDrawer';
 import { NeuralTreeModal } from './components/NeuralTreeModal';
 import { OfflineModal } from './components/OfflineModal';
+import { PerformanceMonitor } from './components/PerformanceMonitor';
 import { ResearchDrawer } from './components/ResearchDrawer';
 import { SettingsModal } from './components/SettingsModal';
 import {
@@ -130,6 +131,8 @@ export function App() {
         onResolveEvent={(cid) => setState((s) => resolveActiveEvent(s, cid))}
         onToggleOverdrive={() => setState((s) => ({ ...s, overdriveMode: !s.overdriveMode }))}
       />
+
+      <PerformanceMonitor state={state} metrics={metrics} />
 
       {drawer === 'hardware' && (
         <HardwareDrawer
