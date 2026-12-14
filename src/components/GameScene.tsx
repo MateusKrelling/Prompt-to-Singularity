@@ -18,6 +18,7 @@ interface GameSceneProps {
   onCoreClick: () => void;
   onDataClick: () => void;
   onSelectAI: (id: AITypeId) => void;
+  onOpenHardware: () => void;
 }
 
 export const GameScene: React.FC<GameSceneProps> = ({
@@ -26,6 +27,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
   onCoreClick,
   onDataClick,
   onSelectAI,
+  onOpenHardware,
 }) => {
   const [floats, setFloats] = useState<FloatText[]>([]);
   const [dataFloats, setDataFloats] = useState<FloatText[]>([]);
@@ -82,10 +84,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
           className="scene-core-spot"
           style={{ left: `${loc.coreSpot.x}%`, top: `${loc.coreSpot.y}%` }}
           onClick={handleCoreClick}
-          title="Clique para rodar um Prompt manual"
+          title={`Rodar Prompt manual (+${formatMoney(metrics.promptGain)}, +0.6°C)`}
         >
           <span className="scene-core-ring" />
           <span className="scene-core-label">PROMPT</span>
+          <span className="scene-core-sub mono">+{formatMoney(metrics.promptGain)}</span>
           {floats.map((f) => (
             <span key={f.id} className="float-gain" style={{ left: f.x, top: f.y }}>
               {f.text}
@@ -99,10 +102,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
           className="scene-core-spot scene-data-spot"
           style={{ left: `${loc.coreSpot.x + 11}%`, top: `${loc.coreSpot.y + 4}%` }}
           onClick={handleDataClick}
-          title="Clique para coletar Dados manualmente"
+          title={`Coletar Dados manualmente (+${formatData(metrics.dataClickGain)})`}
         >
           <span className="scene-core-ring" />
           <span className="scene-core-label">DADOS</span>
+          <span className="scene-core-sub mono">+{formatData(metrics.dataClickGain)}</span>
           {dataFloats.map((f) => (
             <span key={f.id} className="float-gain float-data" style={{ left: f.x, top: f.y }}>
               {f.text}
@@ -110,14 +114,20 @@ export const GameScene: React.FC<GameSceneProps> = ({
           ))}
         </button>
 
-        {/* Owned compute hardware row */}
+        {/* Owned compute hardware row (clickable to open Hardware drawer) */}
         {ownedComputeHw.length > 0 && (
           <div className="scene-hw-row">
             {ownedComputeHw.map((hw) => (
-              <div key={hw.id} className="scene-hw-chip" title={`${hw.name} x${state.hardware[hw.id]}`}>
+              <button
+                key={hw.id}
+                type="button"
+                className="scene-hw-chip"
+                onClick={onOpenHardware}
+                title={`${hw.name} x${state.hardware[hw.id]} — Clique para gerenciar Hardware`}
+              >
                 <PixelSprite src={HARDWARE_SPRITES[hw.id] ?? ''} alt={hw.name} size={36} />
                 <span className="scene-hw-count">x{state.hardware[hw.id]}</span>
-              </div>
+              </button>
             ))}
           </div>
         )}
@@ -129,6 +139,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
               const ai = state.ais[id];
               const def = AI_TYPES[id];
               const isHall = ai.hallucinatingUntil > state.lastTickAt;
+              const isReboot = ai.rebootingUntil > state.lastTickAt;
               return (
                 <button
                   key={id}
@@ -137,6 +148,14 @@ export const GameScene: React.FC<GameSceneProps> = ({
                   onClick={() => onSelectAI(id)}
                   title={`${def.name} (Nv.${ai.level}) — Clique para abrir árvore de habilidades`}
                 >
+                  {isHall && <span className="scene-ai-status danger">⚠ ALUCINANDO</span>}
+                  {!isHall && isReboot && <span className="scene-ai-status warn">↻ REINICIANDO</span>}
+                  {!isHall && !isReboot && !ai.enabled && (
+                    <span className="scene-ai-status muted">⏸ PAUSADA</span>
+                  )}
+                  {!isHall && !isReboot && ai.enabled && ai.overclocked && (
+                    <span className="scene-ai-status amber">⚡ OC</span>
+                  )}
                   <PixelSprite src={AI_SPRITES[id]} alt={def.name} size={48} />
                   <span className="scene-ai-tag" style={{ borderColor: def.accent }}>
                     {def.codename} Nv.{ai.level}

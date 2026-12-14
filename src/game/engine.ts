@@ -697,7 +697,7 @@ function generateEvent(state: GameState, money: number, now: number): ActiveEven
       expiresAt: now + 22_000,
       choices: [
         { id: 'hedge', label: 'Pagar Hedge', hint: `-${formatMoney(loss)} evita perdas`, moneyCost: loss },
-        { id: 'hold', label: 'Segurar Posição', hint: '50% chance de lucro ou queda de alinhamento' },
+        { id: 'hold', label: 'Segurar Posição', hint: '50%: +25% dinheiro ou -12% Alinhamento' },
       ],
     };
   }

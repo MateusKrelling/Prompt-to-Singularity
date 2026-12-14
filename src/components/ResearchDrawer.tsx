@@ -21,38 +21,42 @@ export const ResearchDrawer: React.FC<ResearchDrawerProps> = ({
   return (
     <Drawer
       title="Pesquisa & Desenvolvimento"
-      subtitle="Desbloqueie novas tecnologias para seu cluster"
+      subtitle="Desbloqueie novas tecnologias e multiplicadores permanentes neste ciclo"
       onClose={onClose}
     >
       {!unlocked ? (
         <div className="lock-panel">
           <strong>Painel Bloqueado</strong>
-          <p>Requer: {LOCATIONS.escritorio.name}</p>
+          <p>Requer local: {LOCATIONS.escritorio.name}</p>
         </div>
       ) : (
         <div className="drawer-list">
           {RESEARCH_DEFS.map((r) => {
             const done = state.researched.includes(r.id);
             const locOk = locationReached(state.location, r.location);
-            const reqOk = !r.requires || r.requires.every((req) => state.researched.includes(req));
-            const canBuy =
-              !done && locOk && reqOk && state.money >= r.moneyCost && state.data >= r.dataCost;
+            const missingReqs = (r.requires ?? [])
+              .filter((req) => !state.researched.includes(req))
+              .map((req) => RESEARCH_DEFS.find((x) => x.id === req)?.name ?? req);
+            const reqOk = missingReqs.length === 0;
+            const hasMoney = state.money >= r.moneyCost;
+            const hasData = state.data >= r.dataCost;
+            const canBuy = !done && locOk && reqOk && hasMoney && hasData;
 
             return (
               <div key={r.id} className={`item-card ${done ? 'is-done' : !locOk || !reqOk ? 'is-locked' : ''}`}>
                 <div className="item-head">
                   <strong>{r.name}</strong>
-                  {done && <span className="badge badge-ok">Concluída</span>}
+                  {done && <span className="badge badge-ok">✓ Concluída</span>}
                 </div>
                 <p className="item-desc">{r.description}</p>
                 <div className="item-stats">
-                  <span>{r.effectText}</span>
+                  <span className="stat-emerald">{r.effectText}</span>
                 </div>
                 {!done && (
                   !locOk ? (
-                    <div className="lock-note">Requer: {LOCATIONS[r.location].name}</div>
+                    <div className="lock-note">Requer local: {LOCATIONS[r.location].name}</div>
                   ) : !reqOk ? (
-                    <div className="lock-note">Requer pesquisa anterior</div>
+                    <div className="lock-note">Requer pesquisa: {missingReqs.join(', ')}</div>
                   ) : (
                     <button
                       type="button"
@@ -60,7 +64,15 @@ export const ResearchDrawer: React.FC<ResearchDrawerProps> = ({
                       disabled={!canBuy}
                       onClick={() => onBuy(r.id)}
                     >
-                      Pesquisar ({formatMoney(r.moneyCost)} + {formatData(r.dataCost)})
+                      Pesquisar (
+                      <span className={hasMoney ? '' : 'cost-miss'}>
+                        {formatMoney(r.moneyCost)}
+                      </span>
+                      {' + '}
+                      <span className={hasData ? '' : 'cost-miss'}>
+                        {formatData(r.dataCost)}
+                      </span>
+                      )
                     </button>
                   )
                 )}

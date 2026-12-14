@@ -299,12 +299,19 @@ export const NeuralTreeModal: React.FC<NeuralTreeModalProps> = ({
               </div>
 
               {selectedNode.requires.length > 0 && (
-                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Pré-requisitos:{' '}
-                  {selectedNode.requires
-                    .map((id) => NEURAL_NODES.find((n) => n.id === id)?.name ?? id)
-                    .join(', ')}
-                </div>
+                <ul className="req-checklist">
+                  {selectedNode.requires.map((id) => {
+                    const reqName = NEURAL_NODES.find((n) => n.id === id)?.name ?? id;
+                    const done = state.neuralNodes.includes(id);
+                    return (
+                      <li key={id} className={done ? 'ok' : 'miss'}>
+                        <span>
+                          {done ? '✓' : '✗'} Pré-requisito: {reqName}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
 
               {isSelectedUnlocked ? (
@@ -321,15 +328,27 @@ export const NeuralTreeModal: React.FC<NeuralTreeModalProps> = ({
                   <Check size={14} /> Sinapse Ativa Permanentemente
                 </div>
               ) : (
-                <button
-                  id={`unlock-${selectedNode.id}`}
-                  className={`btn ${isSelectedUnlockable ? 'btn-amber-solid' : ''}`}
-                  disabled={!isSelectedUnlockable}
-                  onClick={() => onUnlockNode(selectedNode.id)}
-                >
-                  {isSelectedUnlockable ? <Sparkles size={14} /> : <Lock size={14} />}
-                  Desbloquear ({selectedNode.cost} NQ)
-                </button>
+                (() => {
+                  const prereqsOk = selectedNode.requires.every((r) => state.neuralNodes.includes(r));
+                  const coresOk = state.quantumCores >= selectedNode.cost;
+                  return (
+                    <button
+                      id={`unlock-${selectedNode.id}`}
+                      className={`btn ${isSelectedUnlockable ? 'btn-amber-solid' : ''}`}
+                      disabled={!isSelectedUnlockable}
+                      onClick={() => onUnlockNode(selectedNode.id)}
+                    >
+                      {isSelectedUnlockable ? <Sparkles size={14} /> : <Lock size={14} />}
+                      {isSelectedUnlockable
+                        ? `Desbloquear (${selectedNode.cost} NQ)`
+                        : !prereqsOk
+                          ? 'Bloqueado — Falta sinapse anterior'
+                          : !coresOk
+                            ? `Faltam ${selectedNode.cost - state.quantumCores} NQ`
+                            : `Desbloquear (${selectedNode.cost} NQ)`}
+                    </button>
+                  );
+                })()
               )}
             </div>
 
@@ -353,14 +372,16 @@ export const NeuralTreeModal: React.FC<NeuralTreeModalProps> = ({
                 />
               </div>
               <div className="list-card-desc" style={{ fontSize: 11.5 }}>
-                Requisitos: <strong>{formatFlops(SINGULARITY_COMPUTE_REQ)}</strong> de Compute (
+                Requisitos: <strong>Mega-Nacional</strong>, <strong>{formatFlops(SINGULARITY_COMPUTE_REQ)}</strong> de Compute (
                 <span className="mono">{formatFlops(metrics.totalCompute)}</span>) e{' '}
-                <strong>1 IA Arquiteta</strong> ({hasArchitect ? 'OK' : 'Faltando'}).
+                <strong>IA Arquiteta</strong> ({hasArchitect ? '✓ OK' : '✗ Faltando'}).
               </div>
               <div className="list-card-desc" style={{ fontSize: 11.5 }}>
-                Reinicia Dinheiro, Dados, Hardware, Pesquisas e IAs em troca de{' '}
+                <strong>Reseta:</strong> Local (volta ao Quarto), Dinheiro, Dados, Hardware, Pesquisas e IAs.<br />
+                <strong>Mantém:</strong> Núcleos Quânticos (NQ) e todas as Sinapses compradas.<br />
+                Os NQ ganhos escalam com o <strong>Dinheiro total ganho neste ciclo</strong>:{' '}
                 <strong className="mono" style={{ color: '#fbbf24' }}>
-                  +{metrics.pendingQuantumCores} Núcleos Quânticos
+                  +{metrics.pendingQuantumCores} NQ
                 </strong>
                 .
               </div>

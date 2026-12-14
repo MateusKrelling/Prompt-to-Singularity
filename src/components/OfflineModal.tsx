@@ -25,7 +25,7 @@ export const OfflineModal: React.FC<OfflineModalProps> = ({ report, onClose }) =
           <p className="list-card-desc" style={{ fontSize: 13 }}>
             Suas IAs continuaram operando em segundo plano durante{' '}
             <strong className="mono">{formatDuration(report.elapsedSeconds)}</strong>{' '}
-            (eficiência offline de 65%):
+            (eficiência offline de 50%, máx. 8h):
           </p>
           <div className="stat-pills" style={{ gap: 8 }}>
             <div className="metric-chip" style={{ flex: 1 }}>

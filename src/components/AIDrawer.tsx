@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Flame, Power, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Check, Flame, Lock, Power, RefreshCw, X } from 'lucide-react';
 import { AI_SPRITES } from '../game/assets';
 import {
   AI_TYPE_ORDER,
@@ -15,7 +15,7 @@ import {
   hasFeature,
   locationReached,
 } from '../game/engine';
-import { formatData, formatFlops, formatMoney } from '../game/format';
+import { formatData, formatFlops, formatMoney, formatSkillEffects } from '../game/format';
 import type { AITypeId, DerivedMetrics, GameState } from '../game/types';
 import { Drawer } from './Drawer';
 import { PixelSprite } from './PixelSprite';
@@ -59,14 +59,16 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
     ? RESEARCH_DEFS.find((r) => r.id === def.requiredResearch)?.name
     : null;
   const lvlCost = getAILevelCost(selectedId, ai.level, state.neuralNodes);
-  const canUpgrade = ai.unlocked && state.money >= lvlCost.money && state.data >= lvlCost.data;
-  const canUnlock =
-    !ai.unlocked &&
-    locOk &&
-    resOk &&
-    state.money >= def.unlockMoney &&
-    state.data >= def.unlockData;
+  const hasLvlMoney = state.money >= lvlCost.money;
+  const hasLvlData = state.data >= lvlCost.data;
+  const canUpgrade = ai.unlocked && hasLvlMoney && hasLvlData;
+  const hasUnlockMoney = state.money >= def.unlockMoney;
+  const hasUnlockData = state.data >= def.unlockData;
+  const canUnlock = !ai.unlocked && locOk && resOk && hasUnlockMoney && hasUnlockData;
   const isHall = ai.hallucinatingUntil > state.lastTickAt;
+  const isRebooting = ai.rebootingUntil > state.lastTickAt;
+  const hallSec = Math.max(0, Math.ceil((ai.hallucinatingUntil - state.lastTickAt) / 1000));
+  const rebootSec = Math.max(0, Math.ceil((ai.rebootingUntil - state.lastTickAt) / 1000));
   const overclockUnlocked = hasFeature(state, 'overclock');
 
   const activeSkill =
@@ -74,11 +76,20 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
   const skillOwned = ai.skills.includes(activeSkill.id);
   const skillUnlockable = canUnlockAISkill(state, selectedId, activeSkill.id);
   const skillCost = getSkillCost(selectedId, activeSkill, state.neuralNodes);
+  const reqLevel = SKILL_MIN_LEVEL[activeSkill.tier];
+  const levelOk = ai.level >= reqLevel;
+  const missingPrereqs = activeSkill.requires
+    .filter((r) => !ai.skills.includes(r))
+    .map((r) => def.skills.find((s) => s.id === r)?.name ?? r);
+  const prereqsOk = missingPrereqs.length === 0;
+  const skillMoneyOk = state.money >= skillCost.money;
+  const skillDataOk = state.data >= skillCost.data;
+  const skillEffects = formatSkillEffects(activeSkill.effect);
 
   return (
     <Drawer
       title="Inteligências Artificiais & Habilidades"
-      subtitle="1 unidade por tipo • Evolua o nível e desbloqueie a árvore de habilidades"
+      subtitle="1 unidade por tipo • Evolua o nível para liberar novos Tiers na árvore de habilidades"
       wide
       onClose={onClose}
     >
@@ -88,12 +99,19 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
           {AI_TYPE_ORDER.map((id) => {
             const d = AI_TYPES[id];
             const st = state.ais[id];
-            const locked = !locationReached(state.location, d.location);
+            const locLocked = !locationReached(state.location, d.location);
+            const resLocked = Boolean(d.requiredResearch && !state.researched.includes(d.requiredResearch));
+            const tabHall = st.unlocked && st.hallucinatingUntil > state.lastTickAt;
+            const tabReboot = st.unlocked && st.rebootingUntil > state.lastTickAt;
+            const availSkills = st.unlocked
+              ? d.skills.filter((sk) => canUnlockAISkill(state, id, sk.id)).length
+              : 0;
+
             return (
               <button
                 key={id}
                 type="button"
-                className={`ai-tab ${selectedId === id ? 'active' : ''} ${locked ? 'is-locked' : ''}`}
+                className={`ai-tab ${selectedId === id ? 'active' : ''} ${locLocked ? 'is-locked' : ''} ${tabHall ? 'tab-danger' : ''}`}
                 onClick={() => {
                   setSelectedId(id);
                   setSelectedSkillId(d.skills[0].id);
@@ -105,11 +123,17 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                   <span>
                     {st.unlocked
                       ? `Nv.${st.level} • ${st.skills.length}/6 hab.`
-                      : locked
+                      : locLocked
                         ? `Requer: ${LOCATIONS[d.location].name}`
-                        : 'Bloqueada'}
+                        : resLocked
+                          ? 'Requer pesquisa'
+                          : 'Pronta p/ desbloquear'}
                   </span>
                 </div>
+                {tabHall && <span className="tab-pill danger">⚠</span>}
+                {!tabHall && tabReboot && <span className="tab-pill warn">↻</span>}
+                {!tabHall && st.unlocked && !st.enabled && <span className="tab-pill muted">⏸</span>}
+                {!tabHall && availSkills > 0 && <span className="tab-pill cyan">+{availSkills}</span>}
               </button>
             );
           })}
@@ -132,9 +156,13 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
           {!ai.unlocked ? (
             <div className="ai-unlock-box">
               {!locOk ? (
-                <div className="lock-note">Requer: {LOCATIONS[def.location].name}</div>
+                <div className="lock-note">
+                  <Lock size={13} /> Requer local: {LOCATIONS[def.location].name}
+                </div>
               ) : !resOk ? (
-                <div className="lock-note">Requer pesquisa: {reqResName}</div>
+                <div className="lock-note">
+                  <Lock size={13} /> Requer pesquisa: {reqResName}
+                </div>
               ) : (
                 <button
                   type="button"
@@ -142,21 +170,61 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                   disabled={!canUnlock}
                   onClick={() => onUnlockAI(selectedId)}
                 >
-                  Desbloquear ({formatMoney(def.unlockMoney)} + {formatData(def.unlockData)})
+                  Desbloquear (
+                  <span className={hasUnlockMoney ? '' : 'cost-miss'}>
+                    {formatMoney(def.unlockMoney)}
+                  </span>
+                  {' + '}
+                  <span className={hasUnlockData ? '' : 'cost-miss'}>
+                    {formatData(def.unlockData)}
+                  </span>
+                  )
                 </button>
               )}
             </div>
           ) : (
             <>
+              {isHall && (
+                <div className="status-banner danger">
+                  <AlertTriangle size={15} />
+                  <span>
+                    <strong>Alucinando ({hallSec}s):</strong> produção pausada por baixo Alinhamento.
+                    Reinicie para recuperar em 3s.
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={() => onRebootAI(selectedId)}
+                  >
+                    <RefreshCw size={13} /> Reiniciar
+                  </button>
+                </div>
+              )}
+
+              {isRebooting && !isHall && (
+                <div className="status-banner warn">
+                  <RefreshCw size={15} />
+                  <span>Reiniciando pesos neurais... volta online em {rebootSec}s.</span>
+                </div>
+              )}
+
               <div className="ai-controls-bar">
                 <button
                   type="button"
                   className="btn btn-sm btn-primary"
                   disabled={!canUpgrade}
                   onClick={() => onUpgradeAI(selectedId)}
+                  title="Cada nível: +20% produção, +30% Compute base, +25% Calor base"
                 >
-                  Evoluir Nv.{ai.level + 1} ({formatMoney(lvlCost.money)} +{' '}
-                  {formatData(lvlCost.data)})
+                  Evoluir Nv.{ai.level + 1} (
+                  <span className={hasLvlMoney ? '' : 'cost-miss'}>
+                    {formatMoney(lvlCost.money)}
+                  </span>
+                  {' + '}
+                  <span className={hasLvlData ? '' : 'cost-miss'}>
+                    {formatData(lvlCost.data)}
+                  </span>
+                  )
                 </button>
                 <button
                   type="button"
@@ -170,17 +238,9 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                     type="button"
                     className={`btn btn-sm ${ai.overclocked ? 'btn-amber-solid' : 'btn-ghost'}`}
                     onClick={() => onToggleOverclock(selectedId)}
+                    title="Overclock: +50% produção, +50% uso de Compute e +80% Calor"
                   >
-                    <Flame size={14} /> Overclock
-                  </button>
-                )}
-                {isHall && (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-danger"
-                    onClick={() => onRebootAI(selectedId)}
-                  >
-                    <RefreshCw size={14} /> Reiniciar
+                    <Flame size={14} /> Overclock (+50% prod / +80% calor)
                   </button>
                 )}
               </div>
@@ -188,8 +248,20 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
               <div className="item-stats">
                 {per.money > 0 && <span>+{formatMoney(per.money)}/s</span>}
                 {per.data > 0 && <span>+{formatData(per.data)}/s</span>}
+                {def.baseAlignmentDrift > 0 && (
+                  <span className="stat-emerald">+{def.baseAlignmentDrift.toFixed(1)}%/s Alinhamento</span>
+                )}
+                {def.baseCoderBoost > 0 && (
+                  <span className="stat-emerald">
+                    +{Math.round(def.baseCoderBoost * ai.level * 100)}% bônus global
+                  </span>
+                )}
                 <span>Compute: {formatFlops(per.compute)}</span>
                 <span>Calor: +{per.heat.toFixed(1)}/s</span>
+              </div>
+              <div className="ai-level-hint">
+                Cada nível concede <strong>+20% produção</strong> (consome +30% Compute e +25% Calor base).
+                {selectedId === 'architect' && ' Auto-evolução usa seu Dinheiro e Dados disponíveis.'}
               </div>
 
               {/* Skill Tree SVG + Inspector */}
@@ -200,7 +272,8 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                       node.requires.map((reqId) => {
                         const parent = def.skills.find((s) => s.id === reqId);
                         if (!parent) return null;
-                        const active = ai.skills.includes(node.id) && ai.skills.includes(parent.id);
+                        const bothOwned = ai.skills.includes(node.id) && ai.skills.includes(parent.id);
+                        const parentOwned = ai.skills.includes(parent.id);
                         return (
                           <line
                             key={`${parent.id}-${node.id}`}
@@ -208,8 +281,9 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                             y1={parent.y}
                             x2={node.x}
                             y2={node.y}
-                            stroke={active ? def.accent : '#334155'}
-                            strokeWidth={active ? 1.4 : 0.9}
+                            stroke={bothOwned ? def.accent : parentOwned ? '#64748b' : '#1e293b'}
+                            strokeWidth={bothOwned ? 1.5 : 1}
+                            strokeDasharray={parentOwned && !bothOwned ? '2 1.5' : undefined}
                           />
                         );
                       }),
@@ -219,12 +293,23 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                   {def.skills.map((node) => {
                     const owned = ai.skills.includes(node.id);
                     const avail = canUnlockAISkill(state, selectedId, node.id);
+                    const nLvlOk = ai.level >= SKILL_MIN_LEVEL[node.tier];
+                    const nPreOk = node.requires.every((r) => ai.skills.includes(r));
+                    const nodeState = owned
+                      ? 'owned'
+                      : avail
+                        ? 'avail'
+                        : !nPreOk
+                          ? 'need-prereq'
+                          : !nLvlOk
+                            ? 'need-level'
+                            : 'need-res';
                     const isSel = selectedSkillId === node.id;
                     return (
                       <button
                         key={node.id}
                         type="button"
-                        className={`skill-node ${owned ? 'owned' : avail ? 'avail' : 'locked'} ${isSel ? 'selected' : ''}`}
+                        className={`skill-node ${nodeState} ${isSel ? 'selected' : ''}`}
                         style={{
                           left: `${node.x}%`,
                           top: `${node.y}%`,
@@ -232,7 +317,9 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                         }}
                         onClick={() => setSelectedSkillId(node.id)}
                       >
-                        <span className="skill-tier">T{node.tier}</span>
+                        <span className="skill-tier">
+                          T{node.tier} • Nv.{SKILL_MIN_LEVEL[node.tier]}+
+                        </span>
                         <span className="skill-name">{node.name}</span>
                       </button>
                     );
@@ -243,21 +330,68 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                   <div className="skill-insp-head">
                     <strong>{activeSkill.name}</strong>
                     <span className="badge">
-                      Tier {activeSkill.tier} (Nv.{SKILL_MIN_LEVEL[activeSkill.tier]}+)
+                      Tier {activeSkill.tier} • Requer Nv.{reqLevel}+
                     </span>
                   </div>
                   <p className="item-desc">{activeSkill.description}</p>
+
+                  {skillEffects.length > 0 && (
+                    <div className="effect-pills">
+                      {skillEffects.map((ef) => (
+                        <span key={ef} className="effect-pill">
+                          {ef}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
                   {skillOwned ? (
-                    <span className="badge badge-ok">Habilidade Desbloqueada</span>
+                    <span className="badge badge-ok">✓ Habilidade Desbloqueada</span>
                   ) : (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary"
-                      disabled={!skillUnlockable}
-                      onClick={() => onUnlockSkill(selectedId, activeSkill.id)}
-                    >
-                      Desbloquear ({formatMoney(skillCost.money)} + {formatData(skillCost.data)})
-                    </button>
+                    <>
+                      <ul className="req-checklist">
+                        <li className={levelOk ? 'ok' : 'miss'}>
+                          {levelOk ? <Check size={12} /> : <X size={12} />}
+                          <span>
+                            Nível da IA: {ai.level} / {reqLevel}
+                            {!levelOk && ` (evolua +${reqLevel - ai.level} níveis)`}
+                          </span>
+                        </li>
+                        {activeSkill.requires.length > 0 && (
+                          <li className={prereqsOk ? 'ok' : 'miss'}>
+                            {prereqsOk ? <Check size={12} /> : <X size={12} />}
+                            <span>
+                              {prereqsOk
+                                ? 'Pré-requisitos concluídos'
+                                : `Requer: ${missingPrereqs.join(' e ')}`}
+                            </span>
+                          </li>
+                        )}
+                        <li className={skillMoneyOk ? 'ok' : 'miss'}>
+                          {skillMoneyOk ? <Check size={12} /> : <X size={12} />}
+                          <span>Dinheiro: {formatMoney(skillCost.money)}</span>
+                        </li>
+                        <li className={skillDataOk ? 'ok' : 'miss'}>
+                          {skillDataOk ? <Check size={12} /> : <X size={12} />}
+                          <span>Dados: {formatData(skillCost.data)}</span>
+                        </li>
+                      </ul>
+
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        disabled={!skillUnlockable}
+                        onClick={() => onUnlockSkill(selectedId, activeSkill.id)}
+                      >
+                        {skillUnlockable
+                          ? `Desbloquear (${formatMoney(skillCost.money)} + ${formatData(skillCost.data)})`
+                          : !levelOk
+                            ? `Bloqueado — Requer Nível ${reqLevel}`
+                            : !prereqsOk
+                              ? 'Bloqueado — Falta habilidade anterior'
+                              : 'Bloqueado — Recursos insuficientes'}
+                      </button>
+                    </>
                   )}
                 </div>
               </div>

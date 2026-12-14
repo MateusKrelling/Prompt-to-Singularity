@@ -71,3 +71,35 @@ export function formatTimeClock(ts: number): string {
   const ss = String(d.getSeconds()).padStart(2, '0');
   return `${hh}:${mm}:${ss}`;
 }
+
+import type { SkillEffect } from './types';
+
+export function formatSkillEffects(e: SkillEffect): string[] {
+  const out: string[] = [];
+  if (e.output && e.output !== 1) out.push(`+${Math.round((e.output - 1) * 100)}% produção desta IA`);
+  if (e.click && e.click !== 1) out.push(`${e.click}x ganho em Prompts manuais`);
+  if (e.compute && e.compute !== 1) out.push(`${Math.round((e.compute - 1) * 100)}% uso de Compute`);
+  if (e.heat && e.heat !== 1) out.push(`${Math.round((e.heat - 1) * 100)}% geração de Calor`);
+  if (e.align) out.push(`${e.align > 0 ? '+' : ''}${e.align.toFixed(2)}%/s Alinhamento`);
+  if (e.global) out.push(`+${Math.round(e.global * 100)}% produção global`);
+  if (e.dataGlobal) out.push(`+${Math.round(e.dataGlobal * 100)}% coleta global de Dados`);
+  if (e.hype) out.push(`+${e.hype.toFixed(1)}x força do Hype`);
+  if (e.computeGlobal && e.computeGlobal !== 1) {
+    out.push(`${Math.round((e.computeGlobal - 1) * 100)}% Compute em todas as IAs`);
+  }
+  if (e.hallChance && e.hallChance !== 1) {
+    out.push(`${Math.round((e.hallChance - 1) * 100)}% chance de alucinação`);
+  }
+  if (e.autoReboot) out.push('Reinicia IAs alucinando automaticamente');
+  if (e.autoPrompt) out.push(`+${e.autoPrompt} Prompts automáticos/s`);
+  if (e.minAlign) out.push(`Alinhamento mínimo de ${e.minAlign}%`);
+  if (e.traderSafe) out.push('Imune a Flash Crash no mercado');
+  if (e.autoLevel && e.autoLevel !== 1) {
+    out.push(`+${Math.round((e.autoLevel - 1) * 100)}% velocidade de auto-evolução`);
+  }
+  if (e.coreBonus && e.coreBonus !== 1) {
+    out.push(`+${Math.round((e.coreBonus - 1) * 100)}% Núcleos Quânticos na Singularidade`);
+  }
+  return out;
+}
+

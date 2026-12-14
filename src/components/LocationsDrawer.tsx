@@ -22,7 +22,7 @@ export const LocationsDrawer: React.FC<LocationsDrawerProps> = ({
   return (
     <Drawer
       title="Expansão & Locais"
-      subtitle="Cada novo local libera funcionalidades, IAs e maior capacidade"
+      subtitle="Cada novo local libera funcionalidades, IAs, refrigeração base e maior limite de hardware"
       onClose={onClose}
     >
       <div className="drawer-list">
@@ -31,8 +31,17 @@ export const LocationsDrawer: React.FC<LocationsDrawerProps> = ({
           const isCurrent = id === state.location;
           const isOwned = idx <= curIdx;
           const isNext = idx === curIdx + 1;
-          const canBuy =
-            isNext && state.money >= def.moneyCost && state.data >= def.dataCost;
+          const hasMoney = state.money >= def.moneyCost;
+          const hasData = state.data >= def.dataCost;
+          const canBuy = isNext && hasMoney && hasData;
+          const progress = isNext
+            ? Math.min(
+                1,
+                (Math.min(1, state.money / def.moneyCost) +
+                  Math.min(1, state.data / def.dataCost)) /
+                  2,
+              )
+            : 0;
 
           return (
             <div
@@ -48,7 +57,9 @@ export const LocationsDrawer: React.FC<LocationsDrawerProps> = ({
                     <CheckCircle2 size={12} /> Concluído
                   </span>
                 ) : (
-                  <span className="badge">Cap: {def.hardwareCap} hw • {def.moneyMult}x $</span>
+                  <span className="badge">
+                    Limite: {def.hardwareCap} Compute • {def.moneyMult}x Dinheiro
+                  </span>
                 )}
               </div>
               <p className="item-desc">{def.subtitle}</p>
@@ -58,18 +69,31 @@ export const LocationsDrawer: React.FC<LocationsDrawerProps> = ({
                 ))}
               </ul>
               {isNext && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  disabled={!canBuy}
-                  onClick={() => onBuyLocation(id)}
-                >
-                  Mudar para {def.name} ({formatMoney(def.moneyCost)} + {formatData(def.dataCost)})
-                </button>
+                <>
+                  <div className="progress-track">
+                    <div className="progress-fill" style={{ width: `${Math.round(progress * 100)}%` }} />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={!canBuy}
+                    onClick={() => onBuyLocation(id)}
+                  >
+                    Mudar para {def.name} (
+                    <span className={hasMoney ? '' : 'cost-miss'}>
+                      {formatMoney(def.moneyCost)}
+                    </span>
+                    {' + '}
+                    <span className={hasData ? '' : 'cost-miss'}>
+                      {formatData(def.dataCost)}
+                    </span>
+                    )
+                  </button>
+                </>
               )}
               {idx > curIdx + 1 && (
                 <div className="lock-note">
-                  Requer: {LOCATIONS[LOCATION_ORDER[idx - 1]].name}
+                  Requer local anterior: {LOCATIONS[LOCATION_ORDER[idx - 1]].name}
                 </div>
               )}
             </div>

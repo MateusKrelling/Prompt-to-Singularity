@@ -109,6 +109,7 @@ export function App() {
         onCoreClick={() => setState((s) => runManualPrompt(s))}
         onDataClick={() => setState((s) => collectManualData(s))}
         onSelectAI={handleOpenAI}
+        onOpenHardware={() => setDrawer('hardware')}
       />
 
       <Hud
@@ -117,8 +118,11 @@ export function App() {
         activeDrawer={drawer}
         onToggleDrawer={handleToggleDrawer}
         onOpenNeural={() => {
-          if (hasFeature(state, 'neural')) setShowNeural(true);
-          else setDrawer('locations');
+          if (hasFeature(state, 'neural') || state.singularities > 0 || state.quantumCores > 0) {
+            setShowNeural(true);
+          } else {
+            setDrawer('locations');
+          }
         }}
         onOpenSettings={() => setShowSettings(true)}
         onDissipateHeat={() => setState((s) => dissipateHeatManual(s))}

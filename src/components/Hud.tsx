@@ -1,9 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Activity,
   Bot,
   Building2,
+  ChevronDown,
+  ChevronUp,
+  Compass,
   Cpu,
+  Flame,
   FlaskConical,
   Lock,
   Network,
@@ -12,8 +16,14 @@ import {
   Zap,
 } from 'lucide-react';
 import { RESOURCE_SPRITES } from '../game/assets';
-import { LOCATIONS } from '../game/data';
-import { hasFeature } from '../game/engine';
+import { AI_TYPE_ORDER, AI_TYPES, HARDWARE_DEFS, LOCATIONS, LOCATION_ORDER, RESEARCH_DEFS } from '../game/data';
+import {
+  canUnlockAISkill,
+  getHardwareCost,
+  hasFeature,
+  locationIndex,
+  locationReached,
+} from '../game/engine';
 import { formatData, formatFlops, formatMoney } from '../game/format';
 import type { DerivedMetrics, GameState } from '../game/types';
 import { PixelSprite } from './PixelSprite';
@@ -39,6 +49,77 @@ interface HudProps {
   onToggleOverdrive: () => void;
 }
 
+interface NextGoal {
+  title: string;
+  detail: string;
+  progress?: number; // 0..1
+  actionLabel?: string;
+  actionTab?: DrawerTab;
+}
+
+function computeNextGoal(state: GameState, metrics: DerivedMetrics): NextGoal | null {
+  if (!state.ais.assistant.unlocked) {
+    const p = Math.min(1, Math.min(state.money / 15, state.data / 2));
+    return {
+      title: '1. Desbloqueie a IA Assistente',
+      detail: 'Clique em PROMPT ($) e DADOS (TB) no cenário até juntar $15 e 2 TB.',
+      progress: p,
+      actionLabel: 'Abrir IAs',
+      actionTab: 'ais',
+    };
+  }
+  if (!state.ais.scraper.unlocked) {
+    const p = Math.min(1, Math.min(state.money / 60, state.data / 5));
+    return {
+      title: '2. Automatize Dados (IA Mineradora)',
+      detail: 'Junte $60 e 5 TB para coletar Dados automaticamente.',
+      progress: p,
+      actionLabel: 'Abrir IAs',
+      actionTab: 'ais',
+    };
+  }
+  if (metrics.computeEfficiency < 0.9) {
+    return {
+      title: 'Compute sobrecarregado!',
+      detail: `Eficiência caiu para ${Math.round(metrics.computeEfficiency * 100)}%. Compre mais Hardware ou venda máquinas antigas.`,
+      actionLabel: 'Abrir Hardware',
+      actionTab: 'hardware',
+    };
+  }
+  if (state.heat > 82) {
+    return {
+      title: 'Temperatura alta!',
+      detail: 'Acima de 85°C a produção cai e aos 99°C ativa Throttling (-75%). Compre refrigeração ou clique em Dissipar Calor.',
+      actionLabel: 'Abrir Hardware',
+      actionTab: 'hardware',
+    };
+  }
+  if (state.alignment < 65) {
+    return {
+      title: 'Risco de Alucinações',
+      detail: 'Abaixo de 65% suas IAs podem travar por 20s. Clique em Calibrar Ética ou desbloqueie a IA Guardiã.',
+      actionLabel: 'Abrir IAs',
+      actionTab: 'ais',
+    };
+  }
+  const nextLocId = LOCATION_ORDER[locationIndex(state.location) + 1];
+  if (nextLocId) {
+    const nextLoc = LOCATIONS[nextLocId];
+    const p = Math.min(
+      1,
+      (Math.min(1, state.money / nextLoc.moneyCost) + Math.min(1, state.data / nextLoc.dataCost)) / 2,
+    );
+    return {
+      title: `Próxima expansão: ${nextLoc.name}`,
+      detail: `Meta: ${formatMoney(nextLoc.moneyCost)} + ${formatData(nextLoc.dataCost)} (libera novas funções e IAs).`,
+      progress: p,
+      actionLabel: 'Ver Locais',
+      actionTab: 'locations',
+    };
+  }
+  return null;
+}
+
 export const Hud: React.FC<HudProps> = ({
   state,
   metrics,
@@ -51,11 +132,56 @@ export const Hud: React.FC<HudProps> = ({
   onResolveEvent,
   onToggleOverdrive,
 }) => {
+  const [guideOpen, setGuideOpen] = useState(true);
   const loc = LOCATIONS[state.location];
   const researchUnlocked = hasFeature(state, 'research');
-  const neuralUnlocked = hasFeature(state, 'neural');
+  const neuralUnlocked =
+    hasFeature(state, 'neural') || state.singularities > 0 || state.quantumCores > 0;
   const overdriveUnlocked = state.neuralNodes.includes('nn_overdrive_mode');
   const latestLog = state.logs[0];
+
+  // Dock notification counters
+  const hasAffordableAI = AI_TYPE_ORDER.some((id) => {
+    const d = AI_TYPES[id];
+    const ai = state.ais[id];
+    if (!ai.unlocked) {
+      const locOk = locationReached(state.location, d.location);
+      const resOk = !d.requiredResearch || state.researched.includes(d.requiredResearch);
+      return locOk && resOk && state.money >= d.unlockMoney && state.data >= d.unlockData;
+    }
+    return d.skills.some((sk) => canUnlockAISkill(state, id, sk.id));
+  });
+
+  const hasAffordableHw = HARDWARE_DEFS.some((hw) => {
+    if (!locationReached(state.location, hw.location)) return false;
+    if (hw.requiredResearch && !state.researched.includes(hw.requiredResearch)) return false;
+    if (hw.computeAdd > 0 && metrics.computeUnits >= metrics.computeCap) return false;
+    return state.money >= getHardwareCost(hw, state.hardware[hw.id] ?? 0);
+  });
+
+  const hasAffordableResearch =
+    researchUnlocked &&
+    RESEARCH_DEFS.some((r) => {
+      if (state.researched.includes(r.id)) return false;
+      if (!locationReached(state.location, r.location)) return false;
+      if (r.requires && !r.requires.every((req) => state.researched.includes(req))) return false;
+      return state.money >= r.moneyCost && state.data >= r.dataCost;
+    });
+
+  const nextLocId = LOCATION_ORDER[locationIndex(state.location) + 1];
+  const canBuyNextLoc = Boolean(
+    nextLocId &&
+      state.money >= LOCATIONS[nextLocId].moneyCost &&
+      state.data >= LOCATIONS[nextLocId].dataCost,
+  );
+
+  const goal = computeNextGoal(state, metrics);
+  const hypeSec = metrics.hypeActive
+    ? Math.max(0, Math.ceil((state.hypeUntil - state.lastTickAt) / 1000))
+    : 0;
+  const eventSec = state.activeEvent
+    ? Math.max(0, Math.ceil((state.activeEvent.expiresAt - state.lastTickAt) / 1000))
+    : 0;
 
   return (
     <>
@@ -65,27 +191,47 @@ export const Hud: React.FC<HudProps> = ({
           <Building2 size={14} />
           <span>{loc.name}</span>
           {state.singularities > 0 && (
-            <span className="hud-sing-badge">S#{state.singularities}</span>
+            <span
+              className="hud-sing-badge"
+              title={`Singularidades concluídas: ${state.singularities}`}
+            >
+              S#{state.singularities}
+            </span>
           )}
         </div>
 
         <div className="hud-chips">
-          <div className="hud-chip" title="Dinheiro e saldo líquido por segundo">
+          {/* Money */}
+          <div className="hud-chip has-tip" tabIndex={0}>
             <PixelSprite src={RESOURCE_SPRITES.money} alt="$" size={18} />
             <span className="mono">{formatMoney(state.money)}</span>
             <span className={`chip-rate ${metrics.netMoneyPerSec < 0 ? 'neg' : 'pos'}`}>
               {metrics.netMoneyPerSec >= 0 ? '+' : ''}
               {formatMoney(metrics.netMoneyPerSec)}/s
             </span>
+            <div className="hud-popover">
+              <strong>Dinheiro ($)</strong>
+              <div>Receita bruta: +{formatMoney(metrics.grossMoneyPerSec)}/s</div>
+              <div>Custo de energia: -{formatMoney(metrics.energyUpkeepPerSec)}/s</div>
+              <div>Saldo líquido: {formatMoney(metrics.netMoneyPerSec)}/s</div>
+              <small>Usado para comprar Hardware, IAs, Pesquisas e novos Locais.</small>
+            </div>
           </div>
 
-          <div className="hud-chip" title="Dados de treino">
+          {/* Data */}
+          <div className="hud-chip has-tip" tabIndex={0}>
             <PixelSprite src={RESOURCE_SPRITES.data} alt="Dados" size={18} />
             <span className="mono">{formatData(state.data)}</span>
             <span className="chip-rate pos">+{formatData(metrics.dataPerSec)}/s</span>
+            <div className="hud-popover">
+              <strong>Dados de Treino (GB/TB/PB)</strong>
+              <div>Coleta automática: +{formatData(metrics.dataPerSec)}/s</div>
+              <small>Usado para desbloquear IAs, subir níveis, habilidades, pesquisas e locais.</small>
+            </div>
           </div>
 
-          <div className="hud-chip" title="Compute usado / total">
+          {/* Compute */}
+          <div className="hud-chip has-tip" tabIndex={0}>
             <PixelSprite src={RESOURCE_SPRITES.compute} alt="Compute" size={18} />
             <span className="mono">
               {formatFlops(metrics.usedCompute)} / {formatFlops(metrics.totalCompute)}
@@ -95,27 +241,86 @@ export const Hud: React.FC<HudProps> = ({
                 {Math.round(metrics.computeEfficiency * 100)}%
               </span>
             )}
+            <div className="hud-popover">
+              <strong>Compute (TF / PF / EF)</strong>
+              <div>
+                Uso: {formatFlops(metrics.usedCompute)} de {formatFlops(metrics.totalCompute)}
+              </div>
+              <div>Eficiência atual: {Math.round(metrics.computeEfficiency * 100)}%</div>
+              <div>
+                Slots de hardware: {metrics.computeUnits} / {metrics.computeCap}
+              </div>
+              <small>
+                Se o uso passar do total, a produção de todas as IAs cai exponencialmente. Compre
+                hardware de Compute ou venda antigos para liberar espaço.
+              </small>
+            </div>
           </div>
 
-          <div className="hud-chip" title="Temperatura do cluster">
+          {/* Heat */}
+          <div className="hud-chip has-tip" tabIndex={0}>
             <PixelSprite src={RESOURCE_SPRITES.heat} alt="Calor" size={18} />
             <span className={`mono ${state.heat > 85 ? 'text-danger' : ''}`}>
               {Math.round(state.heat)}°C
             </span>
             {state.throttled && <span className="chip-rate neg">THROTTLE</span>}
+            <div className="hud-popover">
+              <strong>Temperatura & Refrigeração</strong>
+              <div>
+                Calor gerado: +{metrics.heatGeneration.toFixed(1)}/s | Refrig.: -
+                {metrics.coolingCapacity.toFixed(1)}/s
+              </div>
+              <div>
+                Balanço: {metrics.netHeatPerSec >= 0 ? '+' : ''}
+                {metrics.netHeatPerSec.toFixed(1)}/s
+              </div>
+              <small>
+                Acima de 85°C a produção cai. Aos 99°C ativa Thermal Throttling (-75% produção) até
+                esfriar para 70°C.
+              </small>
+            </div>
           </div>
 
-          <div className="hud-chip" title="Alinhamento ético">
+          {/* Alignment */}
+          <div className="hud-chip has-tip" tabIndex={0}>
             <PixelSprite src={RESOURCE_SPRITES.alignment} alt="Alinhamento" size={18} />
-            <span className={`mono ${state.alignment < 50 ? 'text-warn' : ''}`}>
+            <span className={`mono ${state.alignment < 65 ? 'text-warn' : ''}`}>
               {Math.round(state.alignment)}%
             </span>
+            <div className="hud-popover">
+              <strong>Alinhamento Ético</strong>
+              <div>
+                Deriva: {metrics.alignmentDriftPerSec >= 0 ? '+' : ''}
+                {metrics.alignmentDriftPerSec.toFixed(2)}%/s
+              </div>
+              <small>
+                Abaixo de 65%, suas IAs podem alucinar (pausam por 20s). Use Calibrar Ética,
+                pesquisa RLHF ou a IA Guardiã.
+              </small>
+            </div>
           </div>
 
+          {/* Active Hype */}
+          {metrics.hypeActive && (
+            <div className="hud-chip chip-hype" title="Multiplicador temporário de Dinheiro">
+              <Flame size={14} />
+              <span className="mono">
+                HYPE {state.hypeMultiplier.toFixed(1)}x ({hypeSec}s)
+              </span>
+            </div>
+          )}
+
+          {/* Quantum Cores */}
           {(state.quantumCores > 0 || neuralUnlocked) && (
-            <div className="hud-chip chip-amber" title="Núcleos Quânticos">
+            <div className="hud-chip chip-amber has-tip" tabIndex={0}>
               <PixelSprite src={RESOURCE_SPRITES.quantumCore} alt="NQ" size={18} />
               <span className="mono">{state.quantumCores} NQ</span>
+              <div className="hud-popover">
+                <strong>Núcleos Quânticos (NQ)</strong>
+                <small>
+                  Moeda permanente ganha na Singularidade. Gaste na Rede Neural para bônus eternos.
+                </small>
+              </div>
             </div>
           )}
         </div>
@@ -126,7 +331,7 @@ export const Hud: React.FC<HudProps> = ({
               type="button"
               className={`btn btn-sm ${state.overdriveMode ? 'btn-amber-solid' : 'btn-ghost'}`}
               onClick={onToggleOverdrive}
-              title="Overdrive Quântico (+100% produção, +45% calor)"
+              title="Overdrive Quântico (+100% produção global, +45% calor)"
             >
               <Zap size={14} /> Overdrive
             </button>
@@ -142,12 +347,53 @@ export const Hud: React.FC<HudProps> = ({
         </div>
       </header>
 
-      {/* Floating Event Toast */}
+      {/* Collapsible Next-Goal Guide (Onboarding) */}
+      {goal && (
+        <aside className={`hud-guide ${guideOpen ? '' : 'is-collapsed'}`}>
+          <button
+            type="button"
+            className="hud-guide-toggle"
+            onClick={() => setGuideOpen((v) => !v)}
+          >
+            <Compass size={14} />
+            <span>{goal.title}</span>
+            {guideOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </button>
+          {guideOpen && (
+            <div className="hud-guide-body">
+              <p>{goal.detail}</p>
+              {goal.progress !== undefined && (
+                <div className="progress-track">
+                  <div className="progress-fill" style={{ width: `${Math.round(goal.progress * 100)}%` }} />
+                </div>
+              )}
+              {goal.actionTab && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-cyan"
+                  onClick={() => onToggleDrawer(goal.actionTab!)}
+                >
+                  {goal.actionLabel}
+                </button>
+              )}
+            </div>
+          )}
+        </aside>
+      )}
+
+      {/* Floating Event Toast with countdown */}
       {state.activeEvent && (
         <div className={`event-toast sev-${state.activeEvent.severity}`}>
           <div className="event-toast-head">
             <Activity size={15} />
             <strong>{state.activeEvent.title}</strong>
+            <span className="event-timer mono">{eventSec}s</span>
+          </div>
+          <div className="progress-track event-bar">
+            <div
+              className="progress-fill"
+              style={{ width: `${Math.min(100, (eventSec / 22) * 100)}%` }}
+            />
           </div>
           <p>{state.activeEvent.description}</p>
           <div className="event-choices">
@@ -162,7 +408,10 @@ export const Hud: React.FC<HudProps> = ({
                   onClick={() => onResolveEvent(c.id)}
                 >
                   <span>{c.label}</span>
-                  <small>{c.hint}</small>
+                  <small>
+                    {c.hint}
+                    {disabled ? ' (saldo insuficiente)' : ''}
+                  </small>
                 </button>
               );
             })}
@@ -192,7 +441,7 @@ export const Hud: React.FC<HudProps> = ({
           type="button"
           className={`hud-ticker type-${latestLog.type}`}
           onClick={() => onToggleDrawer('logs')}
-          title="Abrir logs"
+          title="Abrir terminal de logs"
         >
           <Terminal size={13} />
           <span className="ticker-src">[{latestLog.source}]</span>
@@ -207,6 +456,7 @@ export const Hud: React.FC<HudProps> = ({
           className={`dock-btn ${activeDrawer === 'hardware' ? 'active' : ''}`}
           onClick={() => onToggleDrawer('hardware')}
         >
+          {hasAffordableHw && <span className="dock-dot cyan" />}
           <Cpu size={18} />
           <span>Hardware</span>
         </button>
@@ -215,6 +465,11 @@ export const Hud: React.FC<HudProps> = ({
           className={`dock-btn ${activeDrawer === 'ais' ? 'active' : ''}`}
           onClick={() => onToggleDrawer('ais')}
         >
+          {metrics.hallucinatingCount > 0 ? (
+            <span className="dock-badge danger">{metrics.hallucinatingCount}</span>
+          ) : (
+            hasAffordableAI && <span className="dock-dot cyan" />
+          )}
           <Bot size={18} />
           <span>IAs</span>
         </button>
@@ -222,7 +477,9 @@ export const Hud: React.FC<HudProps> = ({
           type="button"
           className={`dock-btn ${activeDrawer === 'research' ? 'active' : ''} ${!researchUnlocked ? 'locked' : ''}`}
           onClick={() => onToggleDrawer('research')}
+          title={researchUnlocked ? 'Pesquisa & Desenvolvimento' : 'Requer: Escritório Coworking'}
         >
+          {hasAffordableResearch && <span className="dock-dot cyan" />}
           {researchUnlocked ? <FlaskConical size={18} /> : <Lock size={18} />}
           <span>Pesquisa</span>
         </button>
@@ -231,6 +488,7 @@ export const Hud: React.FC<HudProps> = ({
           className={`dock-btn ${activeDrawer === 'locations' ? 'active' : ''}`}
           onClick={() => onToggleDrawer('locations')}
         >
+          {canBuyNextLoc && <span className="dock-dot amber" />}
           <Building2 size={18} />
           <span>Locais</span>
         </button>
@@ -246,7 +504,9 @@ export const Hud: React.FC<HudProps> = ({
           type="button"
           className={`dock-btn dock-neural ${!neuralUnlocked ? 'locked' : ''}`}
           onClick={onOpenNeural}
+          title={neuralUnlocked ? 'Rede Neural & Singularidade' : 'Requer: Mega-Nacional'}
         >
+          {metrics.canPrestige && <span className="dock-dot amber" />}
           {neuralUnlocked ? <Network size={18} /> : <Lock size={18} />}
           <span>Singularidade</span>
         </button>
