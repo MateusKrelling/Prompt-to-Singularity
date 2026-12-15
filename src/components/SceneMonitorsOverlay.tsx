@@ -37,9 +37,9 @@ const SCENE_SPECS: Record<LocationId, SceneSpec> = {
     s: 2.3,
     desks: [
       // Chair 0 = Player (Founder), Chairs 1..2 = Hired Staff
-      { gx: 22, gy: 34, w: 22, dual: true, color: '#38bdf8', chairX: 29, chairY: 48 },
-      { gx: 46, gy: 34, w: 22, dual: true, color: '#34d399', chairX: 53, chairY: 48 },
-      { gx: 22, gy: 66, w: 22, dual: true, color: '#a78bfa', chairX: 29, chairY: 80 },
+      { gx: 14, gy: 28, w: 22, dual: true, color: '#38bdf8', chairX: 21, chairY: 42 },
+      { gx: 42, gy: 28, w: 22, dual: true, color: '#34d399', chairX: 49, chairY: 42 },
+      { gx: 14, gy: 64, w: 22, dual: true, color: '#a78bfa', chairX: 21, chairY: 78 },
     ],
   },
   startup: {

@@ -249,7 +249,7 @@ export function createInitialState(
     contracts: createInitialContracts(),
     contractsCompleted: 0,
     activeHackerAttack: null,
-    nextHackerAttackAt: now + 120_000,
+    nextHackerAttackAt: now + 420_000,
     staff: [],
     trainings: [],
     qaFixAcc: 0,
@@ -893,13 +893,13 @@ export function stepGame(state: GameState, dtSeconds: number, now = Date.now()):
   }
   if (qaFixAcc > 2) qaFixAcc = 2;
 
-  // Hacker Attack minigame trigger (after at least 1 AI is unlocked)
+  // Hacker Attack minigame trigger (after at least 1 AI is unlocked, every 8-12 min)
   let activeHackerAttack = state.activeHackerAttack ?? null;
-  let nextHackerAttackAt = state.nextHackerAttackAt ?? now + 120_000;
+  let nextHackerAttackAt = state.nextHackerAttackAt ?? now + 420_000;
   const hasAnyAI = AI_TYPE_ORDER.some((id) => nextAIs[id]?.unlocked);
 
   if (!activeHackerAttack && !activeEvent && hasAnyAI && now >= nextHackerAttackAt) {
-    nextHackerAttackAt = now + 150_000 + Math.random() * 90_000;
+    nextHackerAttackAt = now + 480_000 + Math.random() * 240_000;
     activeHackerAttack = createHackerAttack(state, now);
     logs = pushLog(
       { ...state, logs },
